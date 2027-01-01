@@ -3,6 +3,11 @@
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
 <!-- engines -->
+## 2026-12-31 (214) - GPU frame time research
+
+- [Research report](GPU-Performance/index.html) and [Markdown edition](GPU-Performance/README.md) connect 48 external references with archived AQUA profiles and a ranked experiment plan. All GPU timings are historical. No renderer changes.
+- The standalone C++20 timestamp helper passed synthetic tests with MSVC against the vendored bgfx header. Checked local report links, chapter anchors, reference count and the three calculator defaults. Rebaseline current scenes before acting on older profiles.
+
 ## 2026-12-31 (213) - Displaced structural damage
 
 - [Compare the pier and steps](Fracture/index.html). Studio can bake missing chunks into a separate mesh using adaptive edge subdivision and seeded inward displacement. Use closed convex rigid meshes. Custom collision shapes and LODs are unchanged.

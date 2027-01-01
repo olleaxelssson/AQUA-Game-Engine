@@ -1,0 +1,1192 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AQUA · GPU performance in C++</title>
+<style>
+*{box-sizing:border-box}html{scroll-padding-top:20px}body{margin:0;background:#f6f5f0;color:#182d32;font:17px/1.66 system-ui,sans-serif}
+header{background:#102e36;color:#fff;padding:42px max(5%,calc(50% - 620px)) 56px}
+.wrap{max-width:1280px;margin:auto;padding:0 24px;display:grid;grid-template-columns:260px minmax(0,1fr);gap:5%}
+nav{position:sticky;top:0;align-self:start;max-height:100vh;overflow:auto;padding:34px 0;font-size:13px;font-weight:600;line-height:1.4}
+nav a{display:block;color:#365258;text-decoration:none;padding:7px 10px;border-left:2px solid #d1dcd7}
+nav a.current,nav a:hover{background:#dcece3;border-color:#037667;color:#004b42}
+main{min-width:0;padding:24px 0 90px}
+h1,h2,h3{line-height:1.14;letter-spacing:-.034em;text-wrap:balance}
+h1{font-size:clamp(42px,5.1vw,76px);max-width:940px;margin:18px 0 35px}
+header small,nav b,.tag{font:bold 12px/1.5 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.11em}
+header small{color:#74e4cb}header a{color:white}header p{max-width:740px;color:#c2d7d9}
+h2{border-top:2px solid #12373f;padding-top:24px;margin:68px 0 22px;font-size:clamp(27px,3vw,40px)}
+h3{font-size:24px;margin:38px 0 14px}a{color:#00675e;text-underline-offset:3px;overflow-wrap:anywhere}
+a.ref{font:600 .76em ui-monospace,monospace;white-space:nowrap}a.ref:before{content:"["}a.ref:after{content:"]"}
+ul,ol{padding-left:1.5em}li{margin:10px 0;padding-left:.3em}li p{margin:0}p,li{max-width:81ch}
+.table{overflow:auto}table{width:100%;border-collapse:collapse;font-size:14px;line-height:1.48;background:#fff}
+td,th{padding:12px 13px;border-bottom:1px solid #dbe1dc;vertical-align:top;min-width:110px;text-align:left}th{color:white;background:#193d44}tr:nth-child(even){background:#edf1ec}
+code{font: .89em/1.55 ui-monospace,Consolas,monospace;background:#dde6e1;padding:2px 4px;overflow-wrap:anywhere}
+pre{background:#102e36;color:#d0f9eb;overflow:auto;padding:18px;border-radius:8px;font-size:15px}pre code{background:none;padding:0}
+.tag,nav b{display:block;color:#00675e;margin:0 0 12px}
+.calc{background:#fff;border:1px solid #d2ded7;padding:22px;border-radius:10px;margin:30px 0}
+.calc h3{margin:0 0 14px}label{display:flex;flex-direction:column;font-size:13px;color:#35575a;font-weight:600}
+.controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:14px;margin-bottom:12px}
+input,select{width:100%;background:#f4f7f5;border:1px solid #bfd0ca;border-radius:4px;padding:8px;font:inherit;color:#153a3e}
+output{display:block;color:#006b5d;font-weight:650;font-variant-numeric:tabular-nums;margin:12px 0}
+.calc small{font-size:13px;color:#456168;display:block}
+meter{width:100%;height:22px;accent-color:#147d70}
+.bars{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}
+.bar{display:flex;height:25px;border-radius:4px;overflow:hidden;margin:6px 0}
+.bar i{display:block}header em{font:normal 13px ui-monospace,monospace;color:#c8dfdc}
+@media(max-width:850px){.wrap{display:block;padding:0 17px}nav{position:static;max-height:240px;padding:18px 0;border-bottom:solid 1px #b6c8c0}body{font-size:16px}.bars{grid-template-columns:1fr}main{padding-top:6px}}
+@media print{body{font-size:10pt;background:white}nav,.calc,header .bars{display:none}.wrap{display:block}header{background:white;color:black;padding:0}header p,header small{color:black}h2,h3{break-after:avoid}h2{font-size:18pt;margin-top:22pt}h3{font-size:13pt}tr,pre{break-inside:avoid}td,th{font-size:8pt;min-width:0;color:black}pre{white-space:pre-wrap;color:black}a{color:#153a3e}}
+</style>
+<body><header id="top"><small>AQUA &nbsp; / &nbsp; Graphics engineering &nbsp; / &nbsp; Research 01</small>
+<h1>Reducing GPU frame time in a C++ engine</h1>
+<p>48 external references · 17 chapters · Three interactive calculators<br>Built around AQUA’s rendering code and archived benchmarks.</p>
+<div class="bars"><div><em>Forest · 1080p · 5.57 ms grouped GPU work</em><div class="bar" id="row0"></div><em>Depth 1.92 · Materials 1.75 · Other 1.90 ms</em></div><div><em>Forest · 4K · 16.64 ms grouped GPU work</em><div class="bar" id="row1"></div><em>Depth 6.15 · Materials 6.46 · Other 4.03 ms</em></div></div>
+<p style="font-size:13px">Share of historical timed passes, normalized separately. Green shows depth, amber shows materials and blue shows remaining work. These sums exclude unassigned intervals.</p></header>
+<div class="wrap"><nav><b>Contents</b><a href="#1-decisions-for-aqua">1. Decisions for AQUA</a><a href="#2-what-c-can-change">2. What C++ can change</a><a href="#3-measurement-you-can-trust">3. Measurement you can trust</a><a href="#4-diagnose-the-bottleneck-by-changing-one-thing">4. Diagnose the bottleneck by changing one thing</a><a href="#5-c-submission-architecture">5. C++ submission architecture</a><a href="#6-geometry-visibility-and-level-of-detail">6. Geometry, visibility and level of detail</a><a href="#7-reduce-pixel-work-before-tuning-individual-instructions">7. Reduce pixel work before tuning individual instructions</a><a href="#8-bandwidth-render-targets-and-the-frame-graph">8. Bandwidth, render targets and the frame graph</a><a href="#9-lighting-shadows-and-atmospheric-perspective">9. Lighting, shadows and atmospheric perspective</a><a href="#10-water-reflections-particles-and-transparency">10. Water, reflections, particles and transparency</a><a href="#11-edge-decals-and-displaced-damage">11. Edge decals and displaced damage</a><a href="#12-post-processing-and-reconstruction">12. Post-processing and reconstruction</a><a href="#13-compute-synchronization-and-backend-choices">13. Compute, synchronization and backend choices</a><a href="#14-architectural-alternatives-and-when-to-stop">14. Architectural alternatives and when to stop</a><a href="#15-ranked-implementation-and-validation-plan">15. Ranked implementation and validation plan</a><a href="#16-evidence-and-reproducibility">16. Evidence and reproducibility</a><a href="#17-annotated-external-references">17. Annotated external references</a><a href="#top">↑ Return to top</a></nav><main>
+<p><strong>AQUA Engine · Renderer research and engineering guide · Source snapshot dc17a13</strong></p>
+<p>For an engineer responsible for the next millisecond. The examples use AQUA, C++20 and bgfx on Windows. The scheduling and measurement principles also apply to native Direct3D 12, Vulkan and Metal. Backend-specific advice is identified where it matters.</p>
+<p><a href="README.md">Markdown edition</a> · <a href="timing.hpp">C++ timing helper</a> · <a href="timing_test.cpp">Test program</a> · <a href="measurements.csv">Capture sheet</a></p>
+<h2 id="1-decisions-for-aqua">1. Decisions for AQUA</h2>
+<p><strong>Start with the Forest depth and material passes.</strong> Then measure the price of water, fog and full-resolution copies on a route where those features are visible. Keep a separate close-up benchmark for fractured architecture. The cheapest change that helps all three routes is better measurement. The best rendering change will probably differ by route.</p>
+<p>Three results from this repository explain that order.</p>
+<ul>
+<li><strong>Forest at 4K.</strong> In an earlier D3D11 test, depth and material shading together occupied about three quarters of measured GPU time. Optimizing plant selection on the CPU had little opportunity to change the high-resolution result. The first experiment should count expensive fragments and texture fetches per visible leaf. <a href="../Triangle-rendering/Forest.md">Forest profile</a> · <a href="../Triangle-rendering/Implementation.md">Implementation history</a></li>
+<li><strong>A box with twelve edge projectors.</strong> Batching saved 11 draws, about 37% of measured CPU submission time and less than 1% of measured GPU time. Draw count predicts some CPU work. It does a poor job of predicting fragment cost. <a href="../DecalBatch/index.html">Batching experiment</a></li>
+<li><strong>Five damaged steps.</strong> The physically displaced version increased GPU time by about 0.282 ms and added 18 draws. It changed geometry, draw grouping, shadow work, surface coverage and the decal path together. Treat the result as a cost for the package. A separate experiment must isolate each cause. <a href="../Fracture/index.html">Fracture comparison</a></li>
+</ul>
+<p><strong>What is new in this report.</strong> A synthesis of 48 external references, an audit of current code paths, calculations from stored measurements, a timing helper, a capture schema and a ranked experiment plan. All AQUA device timings below are historical. No fresh rendering speedup is claimed. The most recent code and the older Forest benchmark belong to different revisions. Repeat the baseline before accepting any target.</p>
+<h3 id="what-to-do-with-one-day-one-week-or-one-month">What to do with one day, one week or one month</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Time available</th>
+<th>Deliverable</th>
+<th>Decision it enables</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>One day</td>
+<td>Capture a moving route at three fixed scales, with a second run for per-view profiling. Record GPU frame IDs and output images.</td>
+<td>Is the limiting work tied to screen area, geometry, fixed passes or an idle queue?</td>
+</tr>
+<tr>
+<td>One week</td>
+<td>Isolate depth, vegetation material, shadows and copies. Implement one reversible change in the dominant pass.</td>
+<td>Which optimization survives an uninstrumented comparison and image checks?</td>
+</tr>
+<tr>
+<td>One month</td>
+<td>Add regression routes, asset budgets, automated comparisons and two hardware classes. Prototype one architectural change only if traces support it.</td>
+<td>Whether the savings justify ongoing backend and content complexity.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="frame-budgets">Frame budgets</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Target</th>
+<th style="text-align: right;">Total interval</th>
+<th style="text-align: right;">GPU target with an illustrative 10% reserve</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>30 FPS</td>
+<td style="text-align: right;">33.333 ms</td>
+<td style="text-align: right;">30.000 ms</td>
+</tr>
+<tr>
+<td>60 FPS</td>
+<td style="text-align: right;">16.667 ms</td>
+<td style="text-align: right;">15.000 ms</td>
+</tr>
+<tr>
+<td>90 FPS</td>
+<td style="text-align: right;">11.111 ms</td>
+<td style="text-align: right;">10.000 ms</td>
+</tr>
+<tr>
+<td>120 FPS</td>
+<td style="text-align: right;">8.333 ms</td>
+<td style="text-align: right;">7.500 ms</td>
+</tr>
+<tr>
+<td>144 FPS</td>
+<td style="text-align: right;">6.944 ms</td>
+<td style="text-align: right;">6.250 ms</td>
+</tr>
+<tr>
+<td>165 FPS</td>
+<td style="text-align: right;">6.061 ms</td>
+<td style="text-align: right;">5.455 ms</td>
+</tr>
+<tr>
+<td>240 FPS</td>
+<td style="text-align: right;">4.167 ms</td>
+<td style="text-align: right;">3.750 ms</td>
+</tr>
+</tbody>
+</table></div>
+<p>The reserve is a planning choice. Replace it with observed variability and delivery requirements. A 15 ms median can still miss a 60 Hz presentation deadline often. For competitive play, a short queue and predictable delivery may matter more than a higher throughput number. Record end-to-end latency separately when that is the goal.</p>
+<h2 id="2-what-c-can-change">2. What C++ can change</h2>
+<p>A loop that calls a graphics API usually records work that runs later. Its local duration includes validation, state management, allocation and perhaps backpressure. Once commands reach the GPU, the work includes setup, vertex processing, primitive assembly, rasterization, fragment or compute execution, texture and memory traffic, blending and synchronization. C++ controls the amount, order and representation of almost all of that work. <a class="ref" href="https://developer.nvidia.com/blog/advanced-api-performance-cpus/">5</a> <a class="ref" href="https://learn.microsoft.com/en-us/windows/desktop/direct3d12/timing">14</a> <a class="ref" href="https://devblogs.microsoft.com/pix/gpu-captures/">17</a> <a class="ref" href="https://github.com/bkaradzic/bgfx/blob/master/docs/internals.rst">41</a></p>
+<p>Consider a frame that takes the CPU 6 ms to prepare and the GPU 12 ms to render. With good overlap, stable queues and no display cap, completion intervals can approach 12 ms. Making submission 2 ms faster might reduce waiting or energy with no measurable throughput change. Removing a 2 ms GPU dependency may bring the interval toward 10 ms. A CPU readback that forces the following frame to wait can destroy that overlap. The simple maximum of CPU and GPU durations is a useful first estimate, never a substitute for the timeline.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>C++ change</th>
+<th>First thing likely to move</th>
+<th>When GPU time could improve</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Faster math, SIMD or fewer allocations in object traversal</td>
+<td>CPU preparation</td>
+<td>Previously intermittent submissions left the device starved, or the new code also rejects work</td>
+</tr>
+<tr>
+<td>Sort a visible list by pipeline and then coarse depth</td>
+<td>State transitions and visibility order</td>
+<td>Early depth testing can eliminate expensive fragments without excessive state churn</td>
+</tr>
+<tr>
+<td>Build tighter bounds for animated clusters</td>
+<td>Submitted primitives</td>
+<td>The rejected clusters were previously rasterized or shaded</td>
+</tr>
+<tr>
+<td>Replace many draws with one instanced draw</td>
+<td>Recording and setup</td>
+<td>Enough tiny draws were limiting front-end throughput, or grouping improves locality</td>
+</tr>
+<tr>
+<td>Reduce a render target's dimensions</td>
+<td>Samples, bytes and dispatch count</td>
+<td>The dependent stages were limited by pixel work or bandwidth</td>
+</tr>
+<tr>
+<td>Move culling to a compute shader</td>
+<td>CPU list preparation and GPU compute</td>
+<td>Saved raster and CPU starvation time exceeds compute and synchronization costs</td>
+</tr>
+<tr>
+<td>Cache a pipeline</td>
+<td>First-use latency</td>
+<td>A compilation stall had been leaving the device idle</td>
+</tr>
+<tr>
+<td>Pack a vertex stream</td>
+<td>Fetch traffic</td>
+<td>Vertex input was limiting and unpacking stays cheap</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="the-three-clocks">The three clocks</h3>
+<ol>
+<li><strong>CPU time</strong> measures a scope on a CPU thread. Capture preparation, render submission, the time spent waiting for the renderer and present separately. Use a monotonic clock.</li>
+<li><strong>GPU time</strong> is elapsed device time between properly placed observations. It can include pipeline dependencies and contention. It is not a sum of the durations of individual shader invocations.</li>
+<li><strong>Delivery time</strong> measures frame completions or presentations. A timer around a loop can capture queue throttling. A displayed-frame measurement requires an appropriate presentation trace. Hidden-window rendering does not measure scanout.</li>
+</ol>
+<p>If a frame cap dominates, keep a second uncapped diagnostic run. Do not silently remove pacing from the product configuration. Distinguish the question “Can we render it faster?” from “Does the player see a more stable frame?” PIX separates timing captures from GPU replay analysis, and its documentation describes how queue overlap can differ in replay. <a class="ref" href="https://devblogs.microsoft.com/pix/timing-captures-new/">15</a> <a class="ref" href="https://devblogs.microsoft.com/pix/gpu-captures/">17</a></p>
+<h3 id="estimate-the-upside-before-writing-the-patch">Estimate the upside before writing the patch</h3>
+<p>For a serial, exposed pass costing P ms in a T ms frame, speeding it up by a factor S saves at most P × (1 − 1/S) ms under unchanged surrounding work. If only a fraction E is exposed, use E × P × (1 − 1/S) as a planning estimate. Determine E from a timeline or controlled ablation. If the change alters occupancy, traffic or concurrent queues, remeasure the entire frame.</p>
+<ul>
+<li>A 4 ms pass sped up by 25% in throughput takes 3.2 ms. The saving is 0.8 ms, not 1 ms.</li>
+<li>Halving a 0.3 ms pass saves 0.15 ms at full exposure. A 5% time reduction in a 5 ms pass saves 0.25 ms.</li>
+<li>The historical 17.42 ms Forest mean at 4K needed approximately 0.753 ms to reach a 16.667 ms <strong>average</strong>. A 12.3% cut to the 6.15 ms depth pass could cover that gap under perfect exposure. Its 18.15 ms p95 needed 1.483 ms. An average pass saving does not guarantee a tail result.</li>
+</ul>
+<p>Use the calculator in the interactive edition to vary these assumptions. Costs from different runs can support a rough feasibility calculation. They cannot reconstruct a single precise timeline.</p>
+<section class="calc"><span class="tag">Interactive estimate</span><h3>How much time could this save?</h3><div class="controls"><label>Frame (ms)<input type="number" step="any" id="frame" value="17.42" min="0.01" max="10000" required></label><label>Pass (ms)<input type="number" step="any" id="pass" value="6.15" min="0" max="10000" required></label><label>Speedup (×)<input type="number" step="any" id="speed" value="1.2" min="1" max="1000" required></label><label>Exposed (%)<input type="number" step="any" id="fraction" value="100" min="0" max="100" required></label><label>Target FPS<input type="number" step="any" id="target" value="60" min="1" max="2000" required></label></div><output id="saving" aria-live="polite"></output><small>Estimated time assuming unchanged surrounding work. Negative margin means the target is still missed.</small></section><h2 id="3-measurement-you-can-trust">3. Measurement you can trust</h2>
+<h3 id="build-a-reproducible-route">Build a reproducible route</h3>
+<p>Use Release builds with symbols for investigation, the production shader optimization level and a pinned scene revision. Save the commit, GPU model, driver, API, power mode, shader hashes, quality preset, internal and output resolutions, dynamic scale, VSync, frame cap, temporal mode and window state. Record whether the scene is warm, streaming, or compiling new materials. Camera transforms, animation time, wind, sun and procedural seeds should be reproducible. Fixed-step benchmark sequences are especially helpful when the optimization changes how quickly the application advances. <a class="ref" href="https://gpuopen.com/learn/unreal-engine-performance-guide/">12</a></p>
+<p>Use four workloads rather than one average scene.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Route</th>
+<th>Include</th>
+<th>Record next to time</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Forest</td>
+<td>Camera through grass, tree line, clearing, return</td>
+<td>Selected instances per LOD, shadow casters, depth and material GPU times</td>
+</tr>
+<tr>
+<td>Water and weather</td>
+<td>Riverbank, reflective lake, ocean horizon, storm transition</td>
+<td>Water coverage, reflection draws, copy bytes, fog dimensions, history resets</td>
+</tr>
+<tr>
+<td>Built environment</td>
+<td>Dense wall, doorway reveal, exposed plaza</td>
+<td>Visible clusters, false rejections, geometry and material distribution</td>
+</tr>
+<tr>
+<td>Damage close-up</td>
+<td>Fractured pier, stairs, retreat to distance</td>
+<td>Mesh triangles, views per mesh, projected decal pixels, silhouette error</td>
+</tr>
+</tbody>
+</table></div>
+<p>Warmup ends when the relevant resources, clocks and histories settle. A fixed frame count alone cannot guarantee this. Keep a separate cold-start test. Excluding compilation from a steady-state average is legitimate when it remains visible in a hitch report.</p>
+<h3 id="a-repeatable-ab-protocol">A repeatable A/B protocol</h3>
+<ol>
+<li>Lock rendering scale. AQUA can use approximately 1.0, 0.77, 0.67, 0.5 or an adaptive fraction in <a href="../../Runtime/src/lighting.cpp">lighting.cpp</a> near the pacing code. A controller that raises quality after an optimization can hide the time saving.</li>
+<li>Record an A/A test. Run the same executable twice with the same route. Its spread is an estimate of test noise, including any sensitivity to task ordering.</li>
+<li>Alternate variants in A–B–B–A blocks, reversing the starting variant in another block. Use the same camera samples in each. Where a single executable can switch implementations, explicitly invalidate incompatible histories and rewarm both.</li>
+<li>Save frame samples, per-view samples and settings. Mark missing timing data. Keep captures and PNG readback outside the timed interval. Drain delayed queries through later frames and attribute them to the work that produced them.</li>
+<li>For each block compute matched differences. Report the median difference, the range or an interval over independent blocks, and tail behavior. When there are too few blocks for a reliable interval, show the raw block values.</li>
+<li>Rerun without detailed instrumentation. An improvement that vanishes when counters are turned off needs investigation. Confirm on a second class of device before making a cross-platform default.</li>
+<li>Use a separate capture for correctness. Inspect shadows, depth, normals, specular response, transparency, temporal trails and motion. Archive rejected trials as well as successful ones.</li>
+</ol>
+<p><strong>Statistical traps.</strong> Adjacent frames are correlated. Treating every frame in a 300-frame pan as an independent trial can give a misleadingly narrow confidence interval. Resample whole runs or route segments when estimating uncertainty. A p99 from 180 frames is controlled by roughly the two slowest frames. Do not publish that as a robust hitch characterization. To compute throughput, divide completed frames by total elapsed time. The arithmetic mean of instantaneous reciprocal frame times overweights fast frames.</p>
+<h3 id="timing-in-this-checkout">Timing in this checkout</h3>
+<p>AQUA already has useful instrumentation. <a href="../../Studio/developer.inl">Studio/developer.inl</a> toggles the bgfx profiler for performance and timeline views and shows timing per view. <a href="../../Studio/frames.inl">Studio/frames.inl</a> builds a pass timeline. <a href="../../ThirdParty/bgfx/include/bgfx/bgfx.h">The vendored header</a> defines timer frequency, GPU frame numbers, per-view types and call counts. <a href="../../ThirdParty/bgfx/src/renderer_d3d11.cpp">The D3D11 backend</a> supplies the completed query's frame number. Use the pinned types ahead of any upstream example. <a class="ref" href="https://github.com/bkaradzic/bgfx/blob/master/docs/internals.rst">41</a> <a class="ref" href="https://bkaradzic.github.io/bgfx/bgfx.html">42</a></p>
+<p>One valuable improvement would be to log the GPU frame identifier alongside the submission frame, route sample and active variant. The current <a href="../EdgeDecals/bench.cpp">EdgeBench</a> reads the most recent stats after advancing the frame. A long steady block mitigates attribution errors but does not prove a one-to-one mapping. Query results can lag, repeat or arrive with gaps. Record a histogram of result lag and the number of unique valid IDs per block. Verify the backend's numbering convention with a distinctive periodic workload before joining records.</p>
+<p>The companion <a href="timing.hpp">timing.hpp</a> shows the validation and summary logic. This is how to feed it from a bgfx application after a frame advance, using one collector per renderer session.</p>
+<pre><code class="language-cpp">// Example integration. Copy fields now because the library owns the stats.
+if (const bgfx::Stats* s = bgfx::getStats()) {
+    auto t = aqua_research::duration_ms(
+        s-&gt;gpuTimeBegin, s-&gt;gpuTimeEnd, s-&gt;gpuTimerFreq);
+    if (t &amp;&amp; frameLog.accept(s-&gt;gpuFrameNum, *t)) {
+        // Look up the measured frame's route and variant in a bounded history.
+        // Skip warmup, stale and unknown IDs. Record misses explicitly.
+    }
+}
+</code></pre>
+<p>Per-view rows need their own key, such as (session, GPU frame, view number, stats type, occurrence). A view can include distinct compute and graphics work. Keep names for human interpretation. Avoid summing overlapping time spans, especially across queues. A span from the first observed start to the last observed end includes idle gaps. Native D3D12 timestamp queries use queue-specific frequency, and alignment to CPU time needs calibration. Subtract integer ticks before converting to milliseconds. <a class="ref" href="https://learn.microsoft.com/en-us/windows/desktop/direct3d12/timing">14</a> <a class="ref" href="https://devblogs.microsoft.com/pix/gpu-captures/">17</a></p>
+<h3 id="pick-the-right-tool">Pick the right tool</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Question</th>
+<th>Tool and first action</th>
+<th>Interpretation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Where does wall time go on Windows?</td>
+<td>PIX timing capture on a supported configuration, with CPU and GPU events <a class="ref" href="https://devblogs.microsoft.com/pix/timing-captures-new/">15</a></td>
+<td>Look for starvation, present waits, worker imbalance and cold work</td>
+</tr>
+<tr>
+<td>Which D3D12 event wrote this target?</td>
+<td>PIX GPU capture, inspect resources, pipeline and event history <a class="ref" href="https://devblogs.microsoft.com/pix/gpu-captures/">17</a></td>
+<td>Replay reveals correctness and cost candidates. Verify real queue interaction separately</td>
+</tr>
+<tr>
+<td>Which NVIDIA unit is limiting this region?</td>
+<td>Nsight Graphics GPU Trace on a supported API <a class="ref" href="https://docs.nvidia.com/nsight-graphics/UserGuide/gpu-trace-overview.html">35</a></td>
+<td>Select a coherent range and compare throughput, activity and idle intervals</td>
+</tr>
+<tr>
+<td>Which shader instructions are implicated?</td>
+<td>Nsight Shader Profiler <a class="ref" href="https://docs.nvidia.com/nsight-graphics/UserGuide/shader-profiler.html">34</a></td>
+<td>Sampling identifies places to investigate. The stalled consumer can be downstream of the expensive load</td>
+</tr>
+<tr>
+<td>Why are AMD waves waiting?</td>
+<td>Radeon GPU Profiler and cache counters on supported hardware <a class="ref" href="https://gpuopen.com/rgp/">13</a> <a class="ref" href="https://gpuopen.com/learn/rgp1-10/">36</a></td>
+<td>Compare barriers, wave residency and traffic with the same scene on either side of the change</td>
+</tr>
+<tr>
+<td>Which AQUA pass should I inspect first?</td>
+<td>Studio timeline, then a targeted external capture</td>
+<td>Compare a moving and static camera. Confirm capture overhead in a normal build</td>
+</tr>
+</tbody>
+</table></div>
+<p>Do not assume a profiler supports every backend that AQUA supports. If a hardware trace requires D3D12 or Vulkan while the target ships on D3D11, use the other backend to generate hypotheses, then verify the effect on the shipping backend.</p>
+<h2 id="4-diagnose-the-bottleneck-by-changing-one-thing">4. Diagnose the bottleneck by changing one thing</h2>
+<p>The fastest way to waste a week is to optimize the largest number on a dashboard without establishing whether it limits execution. NVIDIA's peak-throughput method suggests starting with the busiest subsystem and narrowing down from there. AMD's occupancy discussion explains why a residency counter by itself is insufficient. Use the vendor terms appropriate to the device and cross-check each interpretation with a controlled change. <a class="ref" href="https://developer.nvidia.com/blog/the-peak-performance-analysis-method-for-optimizing-any-gpu-workload/">6</a> <a class="ref" href="https://gpuopen.com/learn/occupancy-explained/">8</a> <a class="ref" href="https://docs.nvidia.com/nsight-graphics/UserGuide/gpu-trace-overview.html">35</a> <a class="ref" href="https://gpuopen.com/learn/rgp1-10/">36</a></p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Observation</th>
+<th>Cheap diagnostic</th>
+<th>Evidence that strengthens it</th>
+<th>Trap</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GPU is idle between submissions</td>
+<td>Keep the command stream, replace scene preparation with a recorded visible list</td>
+<td>Queue gaps disappear and completion intervals fall</td>
+<td>A frozen list can hide streaming and animation work</td>
+</tr>
+<tr>
+<td>Time strongly tracks render area</td>
+<td>Run 100%, 77%, 67% and 50% linear scale at fixed camera</td>
+<td>Material, post or fill-heavy views scale with pixels</td>
+<td>Internal scale may also change LOD or effect resolution</td>
+</tr>
+<tr>
+<td>Time weakly tracks render area</td>
+<td>Reduce far geometry while freezing shading and draw order</td>
+<td>Primitive, vertex or front-end counters fall with time</td>
+<td>Fixed-size shadow maps and froxels also ignore render scale</td>
+</tr>
+<tr>
+<td>Heavy fragment pass</td>
+<td>Replace the expensive BRDF with constant output, retaining depth, mask and blend</td>
+<td>Large pass reduction with similar coverage</td>
+<td>A compiler can eliminate textures and varyings. This is a joint upper bound</td>
+</tr>
+<tr>
+<td>Memory traffic high</td>
+<td>Narrow one target or force a coarser texture mip temporarily</td>
+<td>External bytes and pass time both fall</td>
+<td>A cache hit ratio alone says little about delivered bytes</td>
+</tr>
+<tr>
+<td>Many tiny triangles</td>
+<td>Compare a screen-error LOD at equal screen coverage</td>
+<td>Fewer primitives and helper lanes with faster rasterization</td>
+<td>A distant card may increase alpha overdraw</td>
+</tr>
+<tr>
+<td>High shader register use</td>
+<td>Shorten live ranges or split a rare feature path</td>
+<td>Lower spills or higher useful wave activity plus lower time</td>
+<td>Extra variants can introduce compilation and state costs</td>
+</tr>
+<tr>
+<td>Thin occupancy and low utilization</td>
+<td>Increase available work per dispatch, check group geometry</td>
+<td>Fewer idle compute units or shorter dispatch tails</td>
+<td>More groups can add redundant reads</td>
+</tr>
+<tr>
+<td>Stalls around a resource transition</td>
+<td>Inspect producer, consumer, access and layout</td>
+<td>More overlap without validation errors and with identical output</td>
+<td>Removing synchronization can produce intermittent corruption</td>
+</tr>
+<tr>
+<td>Periodic spikes</td>
+<td>Correlate timestamps with allocations, compiles, readbacks and residency</td>
+<td>Spikes repeat at asset or pipeline boundaries</td>
+<td>A lower steady median does not fix a streaming hitch</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="resolution-scaling-as-a-quantitative-probe">Resolution scaling as a quantitative probe</h3>
+<p>For one view, fit the local model <strong>T(s) ≈ F + P × s²</strong>, where s is the linear internal scale, F is approximately fixed cost and P is the full-size area-sensitive component. Given two scales a and b, P = (T(a) − T(b)) / (a² − b²), and F = T(a) − P × a². Use extra points to test the fit. Negative estimates, large residuals or a knee usually mean the assumptions broke down.</p>
+<p>Worked hypothetical example. A frame costs 12.0 ms at 100% and 7.5 ms at 50%. The implied split is 6 ms fixed and 6 ms area-sensitive. At 77% it predicts 9.56 ms. Even if shading became free the frame would still require about 6 ms. If the measured result is 11.5 ms, audit which passes actually resized, whether mesh selection changed, and whether a pass became limited by something else.</p>
+<p>AQUA's historical Forest table gives a useful cross-check. Optimized depth at 1080p was 1.92 ms and at 2160p it was 6.15 ms. Taking 2160p as 100% gives F ≈ 0.51 ms and P ≈ 5.64 ms. This predicts 3.02 ms at 1440p versus the measured 3.17 ms. Material shading gives F ≈ 0.18 and P ≈ 6.28, predicting 2.97 versus 2.98 ms. These are <strong>fits across output sizes</strong>. Changing internal scale with a fixed output can leave more full-resolution work. The similar sun times across sizes suggest a different lever for that pass. <a href="../Triangle-rendering/Forest.md">Forest data</a></p>
+<h3 id="how-to-reason-about-counters">How to reason about counters</h3>
+<ul>
+<li><strong>Busy but slow.</strong> High shader activity can mean useful work, wasted work or a saturated subunit. If a simpler material barely changes the time while fewer fragments help, inspect blending and memory traffic before changing arithmetic.</li>
+<li><strong>Low occupancy.</strong> A resident wave can switch in while another waits. More resident waves help only when the machine has useful work to issue. A kernel with high instruction-level parallelism may perform well at modest occupancy. Check allocations, group size, shared memory and work distribution. <a class="ref" href="https://gpuopen.com/learn/occupancy-explained/">8</a></li>
+<li><strong>High cache hit rate.</strong> A shader making 100 redundant cached accesses can still saturate a texture path. Track requests, hit rate, transferred bytes and latency together. Reduce unnecessary requests before celebrating a percentage. <a class="ref" href="https://gpuopen.com/learn/rgp1-10/">36</a></li>
+<li><strong>High stall sample count on one line.</strong> The instruction may consume a result issued many instructions earlier. Inspect dependencies and surrounding disassembly. Moving a fetch earlier may expose more independent work, but also keeps its result live longer. <a class="ref" href="https://developer.nvidia.com/blog/advanced-api-performance-shaders/">1</a> <a class="ref" href="https://docs.nvidia.com/nsight-graphics/UserGuide/shader-profiler.html">34</a></li>
+<li><strong>Low utilization everywhere.</strong> Search for barriers, tiny dispatches, work starvation, transfer waits, thin geometry, serial work within a group or the tail of a large unbalanced dispatch. Compare against a larger batch. <a class="ref" href="https://developer.nvidia.com/blog/the-peak-performance-analysis-method-for-optimizing-any-gpu-workload/">6</a> <a class="ref" href="https://gpuopen.com/learn/concurrent-execution-asynchronous-queues/">11</a></li>
+</ul>
+<section class="calc"><span class="tag">Interactive estimate</span><h3>How sensitive is this pass to resolution?</h3><div class="controls"><label>At full scale (ms)<input type="number" step="any" id="full" value="6.15" min="0" max="10000" required></label><label>At half scale (ms)<input type="number" step="any" id="half" value="1.92" min="0" max="10000" required></label><label>New linear scale (%)<input type="number" step="any" id="scale" value="67" min="1" max="200" required></label></div><output id="scaled" aria-live="polite"></output><small>The two inputs must measure the same work at 100% and 50% linear dimensions. Use a third sample to check the prediction.</small></section><h2 id="5-c-submission-architecture">5. C++ submission architecture</h2>
+<h3 id="start-with-visibility-then-choose-a-draw-order">Start with visibility, then choose a draw order</h3>
+<p>A useful CPU representation separates frequently scanned data from expensive object state. For instance, bounds, visibility flags and mesh IDs can live in compact arrays, while asset names, editor metadata and large component maps stay outside the hot loop. Build a small packet only for visible objects. Use frame-local scratch storage with a known lifetime. Cache immutable material identities when assets change. A hash can accelerate comparison but a collision cannot establish compatibility.</p>
+<p>For opaque work, start with pass, pipeline, material and mesh as keys. Compare two alternatives. One puts a small number of front-to-back depth bins first. The other puts pipeline and material first. In a high-overdraw city scene depth grouping may eliminate a great deal of later shading. In an effective depth-prepass scene the material-first order may be better. Separate cutout and blended buckets. Keep transparent ordering and decal composition rules explicit. <a class="ref" href="https://developer.nvidia.com/gpugems/gpugems/part-v-performance-and-practicalities/chapter-29-efficient-occlusion-culling">3</a> <a class="ref" href="https://developer.nvidia.com/blog/advanced-api-performance-cpus/">5</a> <a class="ref" href="https://docs.godotengine.org/en/stable/tutorials/performance/optimizing_3d_performance.html">30</a> <a class="ref" href="https://docs.unity3d.com/2018.3/Documentation/Manual/OptimizingGraphicsPerformance.html">31</a> <a class="ref" href="https://github.com/bkaradzic/bgfx/blob/master/docs/internals.rst">41</a></p>
+<pre><code class="language-cpp">// Pseudocode. Packet fields are stable IDs, not pointers into moving containers.
+for (auto id : visibleIds) {
+    auto p = makePacket(id, view);
+    if (p.requiresOrder) ordered.push_back(p);
+    else opaque.push_back(p);
+}
+std::ranges::sort(opaque, {}, [](const Packet&amp; p) {
+    return std::tuple{p.pass, p.depthBin, p.pipeline, p.material, p.mesh};
+});
+for (auto run : adjacentCompatibleRuns(opaque)) {
+    submitWithCapacityFallback(run);
+}
+submitInRequiredOrder(ordered);
+</code></pre>
+<p>Check whether the middleware subsequently sorts the view. A carefully constructed CPU order is only meaningful if the backend preserves the relevant ordering constraint. In AQUA the depth and decal paths already request sequential view ordering in <a href="../../Runtime/src/lighting.cpp">lighting.cpp</a>. A single global sort of every decal by material can change the final color.</p>
+<h3 id="instancing-merging-and-indirect-arguments">Instancing, merging and indirect arguments</h3>
+<p><strong>Instancing</strong> works well when mesh topology and pipeline state match. Restrict changes to compact instance records such as transform, tint, wind phase or seed. Avoid storing an entire material table per instance. Maintain one scalar fallback when transient space runs out. Track bytes requested versus granted, fallback draws and the distribution of run lengths. AQUA's edge path already carries twenty floats per instance with a run cap of 1,024. At that cap the payload is 80 KiB before any allocator overhead. Compare this with the per-frame transient budget and the competing uses of that space.</p>
+<p><strong>Static merging</strong> trades per-object control for larger draws. Merge by spatial cell, material and update frequency. A single merged building that becomes visible through one window can force the entire building to draw. Preserve separate visibility bounds or partitions and check shadow and reflection views. Destructible or individually animated elements need separate treatment. <a class="ref" href="https://docs.godotengine.org/en/stable/tutorials/performance/optimizing_3d_performance.html">30</a> <a class="ref" href="https://docs.unity3d.com/2018.3/Documentation/Manual/OptimizingGraphicsPerformance.html">31</a></p>
+<p><strong>Indirect drawing</strong> becomes interesting when GPU-produced visibility would otherwise travel back to the CPU, or when the cost of issuing individual draws is measurable. A practical path is visibility flags → per-bin counts → prefix offsets → compact visible indices → indirect arguments → graphics consumer. D3D12 and Vulkan expose different command contracts. The backend must support the argument layout, count behavior, resource states and capabilities used. <a class="ref" href="https://learn.microsoft.com/en-us/windows/desktop/direct3d12/indirect-drawing">18</a> <a class="ref" href="https://docs.vulkan.org/samples/latest/samples/performance/multi_draw_indirect/README.html">22</a> <a class="ref" href="https://docs.vulkan.org/spec/latest/chapters/cmdbuffers.html">23</a></p>
+<p>Keep a direct-draw path as a reference. Validate zero visible instances, an exactly full list, overflow, the last partial group and a camera cut. Bounds-check writes even when a capacity estimate is generous. Record overflow counts asynchronously. If the output saturates, draw an uncullable conservative bucket or expand capacity on a later frame. Missing objects are a correctness failure.</p>
+<p><strong>AQUA already does GPU selection.</strong> Inspect the selection code around <code>pickOnCard</code>, <a href="../../Runtime/shaders/cs_plants.sc">cs_plants.sc</a> and <a href="../../Runtime/shaders/cs_orders.sc">cs_orders.sc</a> before proposing a second system. The <a href="../Triangle-rendering/Implementation.md">implementation study</a> cut one experiment from 241,280 to 17,216 compute invocations, a reduction of nearly 93%. The GPU median moved only from 3.799 to 3.788 ms, and a synthetic comparison changed pixels. The next question is how much of this dispatch lies on the critical path and how much is spent in its consumers.</p>
+<h3 id="multithreaded-recording">Multithreaded recording</h3>
+<p>Build independent work lists per view or large spatial partition. Give each worker its own scratch storage and encoder. Finish recording before advancing the frame. Use immutable render snapshots or a stable read phase to avoid a mutex around every object. Partition by expected work, since a terrain tile is rarely equivalent to an empty prop. Merge order-dependent work deterministically. Compare one, two and four workers with the same draw stream. <a class="ref" href="https://developer.nvidia.com/blog/advanced-api-performance-cpus/">5</a> <a class="ref" href="https://docs.vulkan.org/spec/latest/chapters/cmdbuffers.html">23</a> <a class="ref" href="https://github.com/bkaradzic/bgfx/blob/master/docs/internals.rst">41</a></p>
+<p>The CPU may gain while the GPU stays flat. An excessively fine partition can reduce batch size, fragment descriptor pools and increase the number of submitted command buffers. A time profile should show both worker completion and the point at which the GPU can actually start the work. On Vulkan, obey the command pool's external synchronization rules. A pool per recording worker per active frame is a common design. On bgfx, work with its encoder model and limits.</p>
+<h3 id="small-constants-and-persistent-resources">Small constants and persistent resources</h3>
+<p>Sort update frequency into per-frame, per-view, per-material and per-instance data. Rewriting long-lived texture bindings for each object wastes CPU cycles and descriptor capacity. Test persistent material bindings and a suballocated dynamic buffer for frequently changing values. Keep a staging ring with retirement tied to completion rather than a guessed number of elapsed frames. Distinguish application object lifetime from the lifetime of the bytes referenced by an in-flight command. <a class="ref" href="https://developer.nvidia.com/blog/?p=71317">2</a> <a class="ref" href="https://docs.vulkan.org/samples/latest/samples/performance/constant_data/README.html">21</a> <a class="ref" href="https://docs.vulkan.org/spec/latest/chapters/descriptorsets.html">25</a> <a class="ref" href="https://docs.vulkan.org/samples/latest/samples/performance/descriptor_management/README.html">28</a></p>
+<p>A useful ring allocation protocol is to align the head to the backend's required alignment, check wrap and live ranges, allocate, write, flush when required, record the draw and retire the range with the completion value of the last consumer. On exhaustion use a bounded spill page or wait for the oldest conflicting range. Never overwrite an in-flight range. Raw CPU addresses handed to a deferred API must remain valid for that API's documented lifetime. Prefer a copying upload when lifetime is unclear. Measure bytes copied before introducing a complicated lifetime scheme.</p>
+<h3 id="pipeline-compilation-and-stutter">Pipeline compilation and stutter</h3>
+<p>Trace the first time a material, render-target combination, skin path or shadow variant appears. Collect observed combinations with stable identifiers. Prewarm the common combinations on a loading screen or controlled background schedule. A pipeline key has to include the relevant shader variant, attachment formats, sample count, vertex layout, depth, blend and raster state. Dynamic state can reduce the key space where supported. <a class="ref" href="https://developer.nvidia.com/blog/?p=14696">4</a> <a class="ref" href="https://gpuopen.com/learn/rdna-performance-guide/">7</a> <a class="ref" href="https://docs.vulkan.org/samples/latest/samples/performance/pipeline_cache/README.html">20</a> <a class="ref" href="https://docs.vulkan.org/guide/latest/pipeline_cache.html">24</a></p>
+<p>Separate source or bytecode caching from driver pipeline caching. A bundled shader binary does not guarantee a ready driver pipeline. Include device, driver and compatibility information in persistent cache validation. Corrupt or incompatible data must be recoverable by rebuilding. Track cold-start time, cache hit rate, peak memory and the longest first-use delay alongside steady-state measurements. In a bgfx application, inspect which pieces the selected backend owns before building a duplicate cache.</p>
+<h2 id="6-geometry-visibility-and-level-of-detail">6. Geometry, visibility and level of detail</h2>
+<h3 id="a-rejection-hierarchy-for-an-open-world">A rejection hierarchy for an open world</h3>
+<ol>
+<li><strong>Streaming cells and distance.</strong> Reject unloaded or out-of-range groups before accessing expensive asset state. Keep hysteresis so camera motion near a threshold does not cause repeated loads.</li>
+<li><strong>Frustum tests.</strong> Classify a group once and pass down a reduced set of active planes. Include animation, billboarding and displacement in conservative bounds. Recompute the appropriate bounds for each shadow or reflected camera.</li>
+<li><strong>Terrain horizon.</strong> Use terrain as an occluder when the lower bound on terrain coverage is conservative. A candidate's highest potentially visible point must remain below the trusted horizon across its whole angular extent. Holes, bridges and partial coverage invalidate a naive horizon rule.</li>
+<li><strong>Occlusion.</strong> Cull groups with high potential savings before considering individual props. Avoid waiting on a query just issued. Use delayed results conservatively, with visible-by-default behavior after invalidation. <a class="ref" href="https://developer.nvidia.com/gpugems/gpugems/part-v-performance-and-practicalities/chapter-29-efficient-occlusion-culling">3</a></li>
+<li><strong>LOD and material selection.</strong> Choose the coarsest representation that meets a projected-error target. Avoid constructing a detailed draw packet for an object that will be represented by an impostor.</li>
+</ol>
+<p>The repository already includes <a href="../../Runtime/src/horizon.hpp">horizon culling</a> and <a href="../Triangle-rendering/Culling.md">earlier culling trials</a>. A wall experiment avoided about 97% of submitted color triangles in one case. A Forest route reported no hidden objects from that mechanism. The same algorithm has very different value in those two scenes. Log tested groups, rejected groups, saved projected area, cost of the tests and net pass time.</p>
+<h3 id="conservative-hierarchical-depth-testing">Conservative hierarchical depth testing</h3>
+<p>If a depth pyramid is justified, define the depth convention first. In ordinary depth where smaller is nearer, a coarse cell for proving complete occlusion generally needs the <strong>farthest</strong> covered depth, obtained with a maximum reduction. A clear far-depth pixel should break the proof. Under reversed depth the corresponding conservative reduction is a minimum. Test the object's nearest possible depth against every relevant covered cell, in the same convention, with a bias favoring visibility.</p>
+<p>Project a conservative rectangle, handling near-plane crossings and off-screen clipping. Prefer a fallback visible result when the bound is unreliable. Select a mip covering a small number of cells, then sample the entire footprint at that level. Sampling the rectangle center alone cannot prove that the corners are hidden. Jitter, camera movement, foliage holes and moving occluders require special care. For previous-frame data, consider a second phase that retests candidates against current depth. Test teleport, rapid yaw, disappearing walls and thin fences. The GPU Gems query treatment explains the latency problem that motivates such approaches. The exact pyramid rules here are an engineering proposal. <a class="ref" href="https://developer.nvidia.com/gpugems/gpugems/part-v-performance-and-practicalities/chapter-29-efficient-occlusion-culling">3</a></p>
+<h3 id="design-lod-around-pixels">Design LOD around pixels</h3>
+<p>For a perspective view with vertical field of view θ and internal height H, the focal length in pixels is H / (2 tan(θ/2)). A small object-space deviation e in world units at positive view depth z projects to roughly e × focalPixels / z pixels. Use a conservative near depth for large bounds and account for nonuniform scale. Under orthographic projection use world units per pixel instead. Use separate error measures for shadows where the meaningful unit may be a shadow texel.</p>
+<p>For a 60° vertical field of view at 1080p, focalPixels ≈ 935. A 20 mm deviation projects to 1.87 pixels at 10 m, about 0.94 at 20 m and 0.47 at 40 m. This gives a first estimate for switching from displaced stone to a normal-only approximation. Measure the actual maximum silhouette deviation between meshes. The largest interior recess may never touch the outline, while a small missing stair lip can stay conspicuous against a bright sky.</p>
+<pre><code class="language-cpp">// Illustrative thresholds. Keep the prior representation in the dead band.
+float errorPixels = objectErrorMetres * focalPixels / nearestSafeDepth;
+bool detailed = wasDetailed ? errorPixels &gt; 0.65f : errorPixels &gt; 1.15f;
+</code></pre>
+<p>Dithered transitions can draw both representations and cause temporal noise. A short hysteretic switch may be cheaper and cleaner for small details. Check velocity output and history rejection when correspondence changes. Track LOD residency and how many objects occupy the transition band.</p>
+<h3 id="vertex-cost-tiny-triangles-and-meshlets">Vertex cost, tiny triangles and meshlets</h3>
+<p>A triangle count does not describe the cost of triangles. A GPU can transform shared vertices efficiently and still spend substantial effort setting up primitives smaller than the shading footprint. Pixel shaders commonly execute in groups that support derivatives, so very small or thin triangles can produce substantial helper work. Investigate with mesh LODs, primitive counts, screen-space area histograms, fragment counters and shader timing together. <a class="ref" href="https://gpuopen.com/learn/rdna-performance-guide/">7</a> <a class="ref" href="https://gpuopen.com/learn/mesh_shaders/mesh_shaders-optimization_and_best_practices/">9</a> <a class="ref" href="https://gpuopen.com/learn/problem_increasing_triangle_density/">10</a></p>
+<p>For static meshes, test indices for genuinely identical vertices, cache-friendly index order, vertex fetch order and compact attribute encodings. Preserve discontinuities at UV seams, tangent handedness, material boundaries and hard normals. Quantize positions relative to a stable local bound and measure maximum world and projected error. Shared boundaries between chunks need compatible quantization. Keep full precision for computations where error accumulates or camera-relative differences are small.</p>
+<p>AQUA's <a href="../Triangle-rendering/Implementation.md">skin experiment</a> reduced upload bytes for a walker and substantially reduced vertex invocations in a crowd, yet the GPU tail regressed. Capture the skinning shader, index fetch behavior, pass repetition and latency distribution before reviving that branch. Reducing one counter is only useful if it serves the target.</p>
+<p>A meshlet path is a larger architectural option. Partition for spatial locality, normal-cone coherence and vertex reuse. Measure cone rejection after accounting for mirrored transforms, double-sided surfaces and deformation. Group size, maximum exported vertices and primitives, and device limits interact. <a class="ref" href="https://gpuopen.com/learn/mesh_shaders/mesh_shaders-optimization_and_best_practices/">9</a> covers AMD-specific choices. <a class="ref" href="https://gpuopen.com/learn/problem_increasing_triangle_density/">10</a> discusses a dense geometry format with its own tradeoffs. Neither implies a portable default for AQUA. Retain the indexed path and require a capability-gated prototype to outperform it on representative scenes.</p>
+<h2 id="7-reduce-pixel-work-before-tuning-individual-instructions">7. Reduce pixel work before tuning individual instructions</h2>
+<h3 id="depth-alpha-testing-and-vegetation">Depth, alpha testing and vegetation</h3>
+<p>The prepass is a bet. Its cost includes geometry submission, vertex work, depth traffic and any alpha or displacement evaluations. Its return is the material work it prevents and the value of a reusable depth buffer for later passes. The return is largest when expensive pixels lie behind other surfaces. It can go negative for simple shaders, sparse scenes, or foliage that needs similar coverage evaluation twice. <a class="ref" href="https://gpuopen.com/learn/rdna-performance-guide/">7</a> <a class="ref" href="https://docs.godotengine.org/en/stable/tutorials/performance/optimizing_3d_performance.html">30</a> <a class="ref" href="https://docs.unity3d.com/2018.3/Documentation/Manual/OptimizingGraphicsPerformance.html">31</a></p>
+<p>Run a four-way diagnostic. Keep the scene fixed and compare the normal prepass, opaque-only prepass, a prepass for large occluders, and a valid alternative that generates all required depth without a separate prepass. If effects require depth before the material pass, a no-prepass experiment has to supply it another way or clearly label disabled effects. Measure the sum of affected passes <strong>and</strong> total GPU time. Inspect cutout holes, grass movement, displaced surfaces, sky pixels and alpha-tested shadows.</p>
+<p>AQUA's <a href="../../Runtime/shaders/impostor_sample.sh">impostor sampler</a> illustrates why a depth pass can be expensive. It can evaluate multiple views, use coverage, consult encoded displacement, adjust coordinates and combine view contributions. A transparent pixel in one view is not proof that the final multi-view blend is empty. The <a href="../Triangle-rendering/Forest.md">Forest implementation notes</a> describe existing fetch reductions. Do not double-count these as unimplemented wins.</p>
+<p><strong>Next tests in order</strong></p>
+<ol>
+<li>Capture projected area and fragment invocations for impostors, near foliage and opaque terrain separately. Overlay every billboard rectangle over a coverage mask. Empty card corners suggest an asset or geometry problem.</li>
+<li>Build tighter cards or a low-vertex hull for the worst atlases. Hold density, view distance and cutoff fixed. Measure additional vertices against avoided samples. Watch wind and multi-view atlas coverage.</li>
+<li>Produce a depth-only alpha mip chain or compact coverage representation offline. Validate alpha-test coverage and depth displacement at every LOD. Reject thin-branch disappearance, distant darkening or shadow leakage.</li>
+<li>Compare a cheaper distant representation only beyond a measured footprint threshold. Use hysteresis, stable seeds and a reference route that crosses transitions repeatedly.</li>
+<li>For grass, separately vary density, blade width, cluster size and animation distance. Matching average green coverage can hide more overlapping fragments, so inspect it alongside actual GPU time.</li>
+</ol>
+<h3 id="shader-engineering">Shader engineering</h3>
+<p>Read the generated shader for each target backend. A source change that looks cheaper may produce identical instructions, or increase register pressure enough to reduce latency hiding. Vulkan SPIR-V, D3D bytecode and OpenGL driver compilation can make different decisions. Inspect <a href="../../Runtime/shaders/lit.sh">lit.sh</a> alongside the exact variant that the capture reports. <a class="ref" href="https://developer.nvidia.com/blog/advanced-api-performance-shaders/">1</a> <a class="ref" href="https://gpuopen.com/learn/rdna-performance-guide/">7</a> <a class="ref" href="https://gpuopen.com/learn/occupancy-explained/">8</a> <a class="ref" href="https://docs.nvidia.com/nsight-graphics/UserGuide/shader-profiler.html">34</a></p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Candidate</th>
+<th>Why it can help</th>
+<th>Counterexample and verification</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Move invariant work into C++</td>
+<td>Avoid equivalent computation per vertex or pixel</td>
+<td>Extra uniforms, buffer reads or more variants can cost more. Compare generated instructions and bytes</td>
+</tr>
+<tr>
+<td>Move a smooth term to vertices</td>
+<td>Fewer evaluations on large triangles</td>
+<td>Interpolation bends nonlinear lighting. Check small highlights and large terrain triangles</td>
+</tr>
+<tr>
+<td>Skip a coherent expensive branch</td>
+<td>Lanes in the same execution group can avoid work</td>
+<td>A fragmented mask can run both paths. Compare coherent and noisy test inputs</td>
+</tr>
+<tr>
+<td>Specialize the common material</td>
+<td>Dead texture and lighting code can disappear</td>
+<td>Too many combinations increase cache pressure and first-use hitches</td>
+</tr>
+<tr>
+<td>Shorten live ranges</td>
+<td>Reduces peak temporary state or spills</td>
+<td>Recomputing values may increase arithmetic or loads</td>
+</tr>
+<tr>
+<td>Use lower precision selectively</td>
+<td>Can reduce bandwidth or improve packed arithmetic on supporting hardware</td>
+<td>Some compilers promote it. Check banding, overflow, depth, normals and temporal stability</td>
+</tr>
+<tr>
+<td>Replace a calculation with a lookup</td>
+<td>Useful for expensive, smooth functions over a bounded domain</td>
+<td>Fetch latency and filtering error can dominate. Measure at realistic cache pressure</td>
+</tr>
+<tr>
+<td>Share one texture sample across consumers</td>
+<td>Saves requests and may improve locality</td>
+<td>Different UVs, LODs, filtering or color spaces make sharing incorrect</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Three dangerous substitutions.</strong> Replacing a short conditional with a mix can evaluate both expensive inputs. Replacing a square root with a squared threshold only preserves ordering in the correct domain, and squaring can overflow. Replacing implicit texture derivatives with a hardcoded mip may remove shimmering in one still image while causing it during motion. Do the algebra, inspect the compiler output and test animated routes.</p>
+<p><strong>A practical shader audit.</strong> Select one hot fragment event. Count live texture sources, sample types, dependent coordinates, light list length, derivative operations, discard paths and render targets. Build diagnostic variants that bypass one category while preserving the others as far as the compiler permits. Capture generated code for each. If a normal-map bypass also eliminates tangent reconstruction and a specular branch, label the result as a combined saving. The smallest source diff is rarely a perfectly isolated experiment.</p>
+<h3 id="texture-data-and-cache-behavior">Texture data and cache behavior</h3>
+<p>AQUA's <a href="../../Runtime/include/engine/channelpack.hpp">channel packer</a> can produce an RGBA mask texture. Its material model uses red for occlusion, green for roughness and blue for metallic. Packing helps most when the shader also samples those channels together. In <a href="../../Runtime/shaders/lit.sh">lit.sh</a>, look for the path that reads occlusion and surface separately. The two paths can use different gradients or material controls. Assigning the same PNG to two slots does not guarantee one texture instruction.</p>
+<p><strong>Experiment.</strong> At material preparation time, mark a fast path only if texture identity, linear interpretation, coordinates, gradients, sampler state and LOD behavior agree. Sample once and route the mask channels through the same downstream factors. Keep the two-fetch route for different scales or separate files. Compare shader assembly and a material grid under moving grazing light. If the unified sample forces an unnecessarily high-resolution AO mip, measure cache impact as well as instruction count. <a class="ref" href="https://developer.nvidia.com/blog/advanced-api-performance-shaders/">1</a> <a class="ref" href="https://developer.nvidia.com/blog/?p=71317">2</a></p>
+<p>A full uncompressed 4,096² RGBA8 base image is 64 MiB. A complete square mip chain is approximately 85.33 MiB, from the geometric series 1 + 1/4 + 1/16 + …. A hypothetical 8-bit-per-texel block format would take about 21.33 MiB for that chain before alignment and small-block rounding. PNG size on disk cannot tell you the GPU format. Inspect uploaded resources. Choose texture formats by signal, quality and backend support. Normal vectors, cutouts, scalar masks, color and HDR radiance have different failure modes.</p>
+<p>Prefer offline mips for static assets. Preserve appropriate color space during filtering, normalize normal data as required by the shading model, and verify alpha coverage for cutouts. Budget anisotropic filtering where oblique surfaces show clear benefit. Track resident bytes and upload spikes separately. Streaming a perfect mip too late is still a visible defect.</p>
+<h2 id="8-bandwidth-render-targets-and-the-frame-graph">8. Bandwidth, render targets and the frame graph</h2>
+<h3 id="byte-accounting">Byte accounting</h3>
+<p>For a single-sample uncompressed texture, logical bytes ≈ width × height × bytes per texel. Multiply by layers, samples or mip factors only when applicable. A full-size copy touches a source and a destination. The table counts logical traffic, not measured DRAM transactions.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Target or operation</th>
+<th style="text-align: right;">1920 × 1080</th>
+<th style="text-align: right;">2560 × 1440</th>
+<th style="text-align: right;">3840 × 2160</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>One 4-byte target, e.g. R32F</td>
+<td style="text-align: right;">7.91 MiB</td>
+<td style="text-align: right;">14.06 MiB</td>
+<td style="text-align: right;">31.64 MiB</td>
+</tr>
+<tr>
+<td>One 8-byte RGBA16F target</td>
+<td style="text-align: right;">15.82 MiB</td>
+<td style="text-align: right;">28.13 MiB</td>
+<td style="text-align: right;">63.28 MiB</td>
+</tr>
+<tr>
+<td>One RGBA16F read plus one write</td>
+<td style="text-align: right;">31.64 MiB</td>
+<td style="text-align: right;">56.25 MiB</td>
+<td style="text-align: right;">126.56 MiB</td>
+</tr>
+<tr>
+<td>Two such operations per frame at 60 Hz</td>
+<td style="text-align: right;">3.71 GiB/s</td>
+<td style="text-align: right;">6.59 GiB/s</td>
+<td style="text-align: right;">14.83 GiB/s</td>
+</tr>
+</tbody>
+</table></div>
+<p>A full-resolution 4K HDR read and write counts about 132.7 MB in decimal units. At a hypothetical sustained 250 GB/s, moving every logical byte across that interface would take roughly 0.53 ms if this were the sole bottleneck. This is a scale estimate. Hardware compression, tile retention, caching, extra samples, read-modify-write and overlap can move actual traffic and time dramatically in either direction. A bandwidth figure is evidence only when the measurement scope and units match. <a class="ref" href="https://docs.vulkan.org/samples/latest/samples/performance/layout_transitions/README.html">29</a> <a class="ref" href="https://gpuopen.com/learn/rgp1-10/">36</a> <a class="ref" href="https://developer.apple.com/videos/play/wwdc2020/10632/">47</a> <a class="ref" href="https://developer.apple.com/documentation/metal/setting-load-and-store-actions/">48</a></p>
+<h3 id="build-a-resource-ledger">Build a resource ledger</h3>
+<p>AQUA already has a <a href="../../Runtime/include/engine/graph.hpp">frame graph interface</a> and <a href="../../Runtime/src/graph.cpp">compiler</a>. It prunes unneeded work and reuses matching transient slots after the last use. Extend reporting before replacing the graph. For every resource, export its dimensions, format, logical size, creator, first writer, last consumer, lifetime interval, slot, import/export status, clear behavior and planned reads. Separate logical resources from physical allocations.</p>
+<ul>
+<li><strong>Peak live bytes</strong> is the sum of simultaneously required storage, respecting which logical resources share backing memory. It matters for residency.</li>
+<li><strong>Traffic</strong> comes from actual access patterns, including reads, writes, resolves and copies. Two images that use one allocation at different times can still incur both passes' traffic.</li>
+<li><strong>Dependencies</strong> determine when work can execute. A tighter memory plan may prevent useful overlap or need an aliasing transition. Compare the critical path and peak memory together.</li>
+<li><strong>Persistent history</strong> spans frames. A graph compiler must know that the consumer may live in a subsequent frame, a different view, or a readback. A missing dependency can make a graph look faster by deleting necessary work.</li>
+</ul>
+<p>A minimal reporting strategy is to add a diagnostic visitor after graph compilation that walks executable passes, enumerates reads and writes and groups resources by physical slot. Resolve imported textures and external allocations separately. The three persistent fog volumes in the lighting system are an example of memory that can be absent from a transient-only report.</p>
+<h3 id="a-targeted-copy-audit-for-aqua">A targeted copy audit for AQUA</h3>
+<p>In <a href="../../Runtime/src/lighting.cpp">lighting.cpp</a>, locate the depth copy, <strong>Scene copy</strong>, <strong>Behind the glass</strong>, <strong>Keep picture</strong>, the bloom chain and the final LDR passes. Capture one example of a scene that creates each copy and another where it should disappear. Keep a drawing of which version of the scene each consumer needs.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Candidate</th>
+<th>Change to test</th>
+<th>Correctness condition</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Depth copy</td>
+<td>Reuse an existing compatible sampled depth representation</td>
+<td>Same depth convention, clear value, sample count, layout and legal simultaneous access</td>
+</tr>
+<tr>
+<td>Water and glass backgrounds</td>
+<td>Share a snapshot where both sample exactly the same scene stage</td>
+<td>Glass that depends on water or fog must receive the later version</td>
+</tr>
+<tr>
+<td>Temporal history</td>
+<td>Rotate ownership of two compatible retained images</td>
+<td>No consumer still needs the old image, and exposure, jitter, resize and camera cut handling remain correct</td>
+</tr>
+<tr>
+<td>Post effects</td>
+<td>Combine pointwise color operations into a pass already reading the right signal</td>
+<td>Respect HDR versus display-referred order and neighborhood filtering</td>
+</tr>
+<tr>
+<td>Bloom or shaft intermediates</td>
+<td>Reduce size or precision selectively</td>
+<td>No unacceptable halo, banding, fireflies or temporal instability</td>
+</tr>
+<tr>
+<td>Editor selection</td>
+<td>Skip mask and outline when empty</td>
+<td>Runtime/editor camera state and picking behavior still match</td>
+</tr>
+</tbody>
+</table></div>
+<p>Reading and writing the same image within a pass is not automatically legal. A copy can be a correctness boundary. If the backend lacks a supported feedback mechanism, keep distinct resources or reorder the algorithm with a proven equivalent dependency. <a class="ref" href="https://learn.microsoft.com/en-us/windows/win32/direct3d12/using-resource-barriers-to-synchronize-resource-states-in-direct3d-12">19</a> <a class="ref" href="https://docs.vulkan.org/spec/latest/chapters/renderpass.html">26</a> <a class="ref" href="https://docs.vulkan.org/samples/latest/samples/performance/pipeline_barriers/README.html">27</a></p>
+<h3 id="load-store-and-layout">Load, store and layout</h3>
+<p>When every relevant pixel is overwritten, preserving its old value can be unnecessary. When a result is never read again, storing it can be wasteful. Partial viewports, masked writes, alpha blending, depth comparisons and editor overlays invalidate simplistic assumptions. Choose clear versus discard versus load from actual dataflow. On tile-based devices, unnecessary system-memory trips can dominate. Apple explains how attachment actions and render-pass organization interact with tile memory. Khronos documents a layout-transition example where retaining known layouts matters on the tested GPU. Do not generalize its exact savings to a desktop RTX device. <a class="ref" href="https://docs.vulkan.org/spec/latest/chapters/renderpass.html">26</a> <a class="ref" href="https://docs.vulkan.org/samples/latest/samples/performance/layout_transitions/README.html">29</a> <a class="ref" href="https://developer.apple.com/videos/play/wwdc2020/10632/">47</a> <a class="ref" href="https://developer.apple.com/documentation/metal/setting-load-and-store-actions/">48</a></p>
+<p>Use an explicit resource-state tracker in a native backend. Track relevant subresources, stage and access scopes, queue ownership and layout or state. Vulkan execution dependencies and memory visibility serve different purposes. D3D12 transition, UAV and aliasing barriers also address different hazards. Record the dependency you need, then choose the narrowest correct mechanism. A broad all-work barrier can serialize independent work. Removing the barrier without supplying the needed visibility is a race. <a class="ref" href="https://learn.microsoft.com/en-us/windows/win32/direct3d12/using-resource-barriers-to-synchronize-resource-states-in-direct3d-12">19</a> <a class="ref" href="https://docs.vulkan.org/samples/latest/samples/performance/pipeline_barriers/README.html">27</a></p>
+<section class="calc"><span class="tag">Interactive estimate</span><h3>What does a full-size copy move?</h3><div class="controls"><label>Width (px)<input type="number" step="any" id="width" value="3840" min="1" max="65536" required></label><label>Height (px)<input type="number" step="any" id="height" value="2160" min="1" max="65536" required></label><label>Bytes per pixel<input type="number" step="any" id="bytes" value="8" min="1" max="128" required></label><label>Copies per frame<input type="number" step="any" id="copies" value="2" min="0" max="1000" required></label><label>Frames per second<input type="number" step="any" id="fps" value="60" min="1" max="2000" required></label></div><output id="traffic" aria-live="polite"></output><small>One read and one write per copy. Logical bytes assume a single sample with no compression, cache, tiling or padding.</small></section><h2 id="9-lighting-shadows-and-atmospheric-perspective">9. Lighting, shadows and atmospheric perspective</h2>
+<h3 id="local-lights">Local lights</h3>
+<p>For many lights, brute-force shading scales roughly with shaded samples times tested lights. A clustered system introduces a build cost plus per-sample lookup and iteration over a shorter list. Grouping by screen region and depth helps when unrelated surfaces project onto the same tile. Normal-aware rejection can remove additional impossible contributions, with special handling for two-sided shading, normal maps and translucent surfaces. The foundational clustered shading paper covers the grouping strategy. <a class="ref" href="https://diglib.eg.org/items/6342d4d6-5220-4376-a5c6-a153058f4a3c">37</a></p>
+<p>Instrument the current implementation first. Collect mean, p95 and maximum light counts per occupied cluster, a histogram of lights touching many bins, list memory, overflow frequency and shader time. A few enormous lights can dominate every cluster. Try a short global list for these and local lists for the rest. Use an explicit policy for overflow. Clipping the list without a fallback causes flickering lights when the camera moves.</p>
+<p><strong>Break-even example.</strong> Suppose a list build and lookup together consume 0.45 ms, and the previous light evaluation pass takes 1.8 ms. The candidate must eliminate more than a quarter of that original work just to break even if all costs are exposed. A scene with two local lights may deserve a simpler path. Compare against a dense interior, a sparse exterior and mixed transparent geometry.</p>
+<h3 id="cascaded-shadows">Cascaded shadows</h3>
+<p>AQUA labels sun cascade views, lamp shadows, rain cover and light through glass. Split cost into caster enumeration on the CPU, shadow map rasterization on the GPU and filtering in receivers. One optimization rarely improves all three. The split-frustum literature motivates allocating detail according to the viewer's needs, while filtering techniques address sampling artifacts. <a class="ref" href="https://developer.nvidia.com/gpugems/gpugems/part-ii-lighting-and-shadows/chapter-11-shadow-map-antialiasing">43</a> <a class="ref" href="https://developer.nvidia.com/gpugems/gpugems3/part-ii-light-and-shadows/chapter-10-parallel-split-shadow-maps-programmable-gpus">44</a></p>
+<ol>
+<li>Record each cascade's caster counts, rendered area, update frequency, atlas region and CPU/GPU timings. Separate compute work sharing the first sun view.</li>
+<li>Tighten caster bounds against the receiver region extruded toward the light. A caster outside the camera frustum can still shadow a visible receiver.</li>
+<li>Evaluate shadow-specific LODs. A simpler solid proxy can destroy leaf gaps or bridge openings. Inspect shadows in motion under low sun.</li>
+<li>Reuse static regions only while the light transform, snapped projection, contributing geometry and relevant material state remain valid. Include wind, skinning, time of day, destruction, streaming, changed alpha masks and atlas relocation.</li>
+<li>Evaluate filter footprint and sample placement. Coarser filtering may flicker on thin shadows. Reduce samples only where history or lower spatial frequency can conceal the error.</li>
+<li>Recheck volumetric lighting and reflections. A shadow map is frequently consumed by more than the main opaque material pass.</li>
+</ol>
+<p>A useful dashboard shows cached, redrawn and invalidated cascades per frame, the top invalidation reasons and total shadow cost including maintenance. A fixed camera benchmark that reuses everything should never be the sole basis for a moving open-world decision.</p>
+<h3 id="froxel-fog-and-light-beams">Froxel fog and light beams</h3>
+<p>AQUA's <code>fillAir</code> allocates two light history volumes and an integrated volume in RGBA16F. The dimensions are 80L × 45L × 32L for quality level L. The following numbers come from the source, assuming eight bytes per cell, one mip and no driver padding. They exclude other atmospheric resources.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>L</th>
+<th>Dimensions</th>
+<th style="text-align: right;">Cells</th>
+<th style="text-align: right;">One volume</th>
+<th style="text-align: right;">Three volumes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>80 × 45 × 32</td>
+<td style="text-align: right;">115,200</td>
+<td style="text-align: right;">0.88 MiB</td>
+<td style="text-align: right;">2.64 MiB</td>
+</tr>
+<tr>
+<td>2</td>
+<td>160 × 90 × 64</td>
+<td style="text-align: right;">921,600</td>
+<td style="text-align: right;">7.03 MiB</td>
+<td style="text-align: right;">21.09 MiB</td>
+</tr>
+<tr>
+<td>3</td>
+<td>240 × 135 × 96</td>
+<td style="text-align: right;">3,110,400</td>
+<td style="text-align: right;">23.73 MiB</td>
+<td style="text-align: right;">71.19 MiB</td>
+</tr>
+</tbody>
+</table></div>
+<p>Moving from level 2 to 3 multiplies the number of cells by 3.375. This is not a prediction of GPU milliseconds. Look at <a href="../../Runtime/shaders/cs_air.sc">cs_air.sc</a>, <a href="../../Runtime/shaders/cs_airsum.sc">cs_airsum.sc</a> and the separate screen composite. Light injection works over a volume. Integration uses 8 × 8 XY groups and loops through depth. Higher Z resolution increases the sequential work within a column. The final composite also depends on the output dimensions. For related production designs see the Frostbite volumetric lighting and Horizon cloud presentations. <a class="ref" href="https://advances.realtimerendering.com/s2015/index.html">38</a></p>
+<p><strong>First experiment.</strong> Hold XY at 240 × 135 and compare 64 and 96 slices with the same physical depth interval and corrected mapping. A 64-slice choice reduces logical cell count by one third and the three volumes to about 47.46 MiB. Then hold 96 slices and reduce XY to 160 × 90. That produces about 31.64 MiB for all three. Time injection, accumulation and composite separately. Check thin beams and depth edges before concluding that either option is worthwhile.</p>
+<p><strong>Second experiment.</strong> Count light and shadow evaluations per cell. Skip cells only when the entire contributing interval is provably negligible. An empty screen pixel does not imply an empty volume between the eye and the surface. For early termination, bound the remaining radiance contribution, including intense light sources. Avoid an aggressive transmittance cutoff that deletes bright headlights in dense fog.</p>
+<p><strong>Third experiment.</strong> Reproject a validated history and stagger expensive samples. Record rejection reasons for off-screen coordinates, invalid depth, changed density, moving lights, shadow invalidation and camera cuts. Reduce history weight during disocclusion and fast exposure changes. Check a camera crossing a doorway, moving headlights, sunrise, lightning, an abrupt cut and a static view. A temporal algorithm that only works on still captures is unsuitable here.</p>
+<h2 id="10-water-reflections-particles-and-transparency">10. Water, reflections, particles and transparency</h2>
+<h3 id="water-is-several-workloads">Water is several workloads</h3>
+<p>AQUA can render a mirrored water view, create an HDR scene copy and run water shading in addition to the opaque scene. The CPU may also update waves, contacts and foam. Place markers around each stage. A water-disabled comparison may remove a reflection camera, change visibility, eliminate a copy and alter temporal behavior simultaneously. It measures the upper bound for a feature package. To choose a patch, isolate each component in turn.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Probe</th>
+<th>Keep fixed</th>
+<th>Compare</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Reflection view</td>
+<td>Main camera, water surface and sampling</td>
+<td>Full versus half linear dimensions, refresh policy, object exclusions</td>
+</tr>
+<tr>
+<td>Wave simulation</td>
+<td>Mesh and material</td>
+<td>Hold the simulation output constant while repeating draws</td>
+</tr>
+<tr>
+<td>Water geometry</td>
+<td>Optical model and simulation data</td>
+<td>Projected tessellation error, horizon extent, vertex count</td>
+</tr>
+<tr>
+<td>Optical shading</td>
+<td>Water coverage</td>
+<td>Refraction, transmittance, planar fetches and screen-space rays independently</td>
+</tr>
+<tr>
+<td>Shoreline effects</td>
+<td>Coast shape and camera</td>
+<td>Wetness update area, active foam tiles and spray overdraw</td>
+</tr>
+<tr>
+<td>Scene copy</td>
+<td>Exact visible input stage</td>
+<td>Existing full copy versus reuse or a legal smaller snapshot</td>
+</tr>
+</tbody>
+</table></div>
+<p>Use the physical scale of the waves to divide work. Geometry must carry waves that visibly change silhouettes. Subpixel ripples are usually better represented in filtered shading. This separation is a useful lesson from GPU Gems' water chapter. In an FFT implementation, profile spectrum evolution, each transform dimension, transposes, normal generation, foam and upload independently before changing grid size. A two-dimensional transform on an N × N grid has work proportional to N² log N for typical FFT methods. Halving N from 512 to 256 gives a nominal work ratio of about 0.222, ignoring implementation details and other stages. That is not a forecast of the whole ocean cost. <a class="ref" href="https://developer.nvidia.com/gpugems/gpugems/part-i-natural-effects/chapter-1-effective-water-simulation-physical-models">46</a></p>
+<p>Reduce high-frequency reflections only where the material and projection permit it. A rough surface can tolerate reduced spatial detail, while a calm lake reflecting a treeline exposes instability immediately. Reusing an old reflection needs a camera and scene validity test. Record reflection age, distance to shore, camera rotation and sun changes. Update immediately after a teleport or large visibility change. Preserve a stable fallback for off-screen or newly revealed regions.</p>
+<p>Stochastic screen-space reflections are worth studying for a separate experiment. Classify reflective tiles, limit work using roughness and confidence, traverse a suitable depth hierarchy, then reconstruct or filter where needed. Count ray steps and rejected hits, classify failed rays and inspect missing off-screen information. A faster ray phase that adds a more expensive denoiser may be a loss. The AMD reference is an example of a complete approach with specific feature requirements. It is not a drop-in replacement for every bgfx backend. <a class="ref" href="https://gpuopen.com/fidelityfx-sssr/">45</a></p>
+<h3 id="particles-spray-glass-and-overdraw">Particles, spray, glass and overdraw</h3>
+<p>The most useful size metric for spray is often the sum of covered pixels across layers. A few large soft sprites near the camera can be worse than thousands of distant points. Record coverage, overlapping layers, fragment cost and blend traffic. Use a coverage heatmap and a separate pass where all sprites output a constant but retain the same raster area.</p>
+<ul>
+<li>Trim empty space from sprite cards where it saves enough texture work. Keep bounds stable under animation.</li>
+<li>Fade tiny or fully obscured particles with an energy-aware policy. Reducing the number without adjusting opacity can unexpectedly change brightness.</li>
+<li>Test half-resolution rendering for low-frequency smoke or distant spray. Compare depth-aware composite cost with the fill saved. Keep thin splashes and hard silhouettes on a higher-resolution path.</li>
+<li>For sorted transparency, group carefully within regions where the compositing error is acceptable. Weighted blended order-independent transparency is an approximate alternative with bounded storage, extra target writes and a resolve. It is a poor automatic choice for refractive glass or layers whose exact colors matter. <a class="ref" href="https://jcgt.org/published/0002/02/09/">33</a></li>
+<li>Avoid stacking multiple full-scene copies for nearby transparent effects unless their inputs differ. Inspect the graph before and after each change.</li>
+</ul>
+<h2 id="11-edge-decals-and-displaced-damage">11. Edge decals and displaced damage</h2>
+<p>This is a good test of how optimization choices change with viewing distance. The <a href="../../Runtime/shaders/lit.sh">projector shader</a> reconstructs the receiver position from depth, checks local bounds and applies edge shading. The <a href="../Spall/index.html">stone profile</a> adds fine-scale relief to damaged surfaces. It evaluates a procedural field at a starting point, at a shifted point, and at neighboring locations to derive a slope. A large number of noise evaluations can survive even for areas with little final color contribution. Inspect generated code and shader samples before assigning individual instruction costs.</p>
+<h3 id="separate-four-effects">Separate four effects</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Cost</th>
+<th>Diagnostic</th>
+<th>Candidate</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Projector coverage</td>
+<td>Render a coverage count per pixel and correlate it with projected rectangle area</td>
+<td>Tighter placement, conservative screen scissor, distance cutoff, rejection of entirely invisible strips</td>
+</tr>
+<tr>
+<td>Procedural fracture field</td>
+<td>Retain depth reconstruction and masking, replace the field with a sampled reference</td>
+<td>Prebaked tileable height and slope atlas with per-instance phase, scale and orientation</td>
+</tr>
+<tr>
+<td>Real fracture mesh</td>
+<td>Draw the displaced mesh with a simple material and no detail strips</td>
+<td>Asset-side simplification, coarser fracture LOD, shadow-specific proxy, indexed geometry where beneficial</td>
+</tr>
+<tr>
+<td>Lost mesh sharing</td>
+<td>Draw multiple objects with a common baked variant and compare to unique seeds</td>
+<td>Cache a small set of structural variants and vary fine material detail per instance</td>
+</tr>
+</tbody>
+</table></div>
+<p>The existing <a href="../../Runtime/include/engine/fracture.hpp">fracture generator</a> recursively splits near strips, displaces the mesh and rebuilds shading information. The operation runs at bake time. Optimizing its C++ noise or allocation loops improves editor responsiveness. Reducing its output complexity or increasing output reuse can improve runtime GPU performance. Record those two goals separately.</p>
+<h3 id="an-evidence-driven-damage-pipeline">An evidence-driven damage pipeline</h3>
+<p><strong>Near the camera.</strong> Preserve real chips where the negative space and silhouette are visible. Keep surface relief where it adds measurable shading detail. Profile whether the displaced surface is being shaded twice for the same effect. If a fracture already contributes a deep slope, the additional virtual normal can exaggerate darkness or shimmer.</p>
+<p><strong>Mid-distance.</strong> Choose a simplified damaged mesh using silhouette error. Preserve important boundaries and UV seams. Use a lower-frequency normal and cavity representation. Test the cost of retaining the high-frequency parallax branch. If neighboring strip pixels reconstruct almost identical parallax, reduce its contribution gradually.</p>
+<p><strong>Far away.</strong> Return to the undamaged mesh when projected silhouette error and shadow error fit the selected threshold. Preserve broad color and roughness variation in an ordinary material or baked mask. A single tiny visible patch can otherwise keep a whole projector draw alive. Material changes can break instancing, so put variation in the existing instance payload where compatible.</p>
+<p><strong>Asset cache design.</strong> Key a structural variant by source mesh content, bake algorithm version, relevant metric scale or deformation, strip transforms and dimensions, damage, depth, seed and all inputs that affect generated attributes. Translation alone should not multiply the cache when geometry is object-relative. Mirroring and shear need explicit policy. A cache entry with identical positions but different baked vertex colors may require a separate appearance stream. Check the collision asset separately. The current editor bake does not author new colliders.</p>
+<h3 id="why-these-particular-experiments-matter">Why these particular experiments matter</h3>
+<p>From <a href="../Fracture/runs.txt">the stored runs</a>, the pier went from 24 to 3,960 reported color triangles including the floor. GPU time rose from about 1.203 to 1.272 ms. The stairs went from 72 to 30,890 and from about 1.100 to 1.381 ms. Almost all the original frame cost remains when the damage geometry disappears. Dividing total milliseconds by total triangles would therefore give a nonsensical marginal triangle price. Even the delta combines extra views, changed draw count, different normals and altered coverage. Some runs overlapped Studio compilation.</p>
+<p>The earlier <a href="../EdgeRelief/index.html">12-triangle relief comparison</a> showed a small difference between shader-only and real bevels in a single-object test. The next useful stress scene is a street of repeated damaged assets at 1, 16, 64 and 256 visible copies. Cross two axes: one shared structural mesh versus unique seeds, and detailed versus simplified shading. Also run a constant-total-screen-area test. This distinguishes geometry scaling from pixel scaling. Keep the same camera path, sun and visible-object list across each pair.</p>
+<h2 id="12-post-processing-and-reconstruction">12. Post-processing and reconstruction</h2>
+<h3 id="bloom">Bloom</h3>
+<p>AQUA creates a chain of half-dimension RGBA16F targets and downsamples then upsamples. <a href="../../Runtime/shaders/fs_down.sc">fs_down.sc</a> uses a four-sample filter. The sum of pixel counts of a complete downsample chain starting at half linear resolution approaches one third of full resolution. This says nothing by itself about the read cost of multiple taps, the upsample reconstruction, or synchronization between levels.</p>
+<p>Test the first threshold/filter stage, intermediate reductions and reconstruction independently. A single-pass downsampler such as AMD SPD can generate several mip levels in one compute dispatch using a specialized distribution of work. Compare it with the existing sequence, including the cost of unordered access, synchronization, edge handling and the remaining reconstruction. Verify odd sizes, 1-pixel dimensions, bright subpixel emitters and HDR outliers. The reference's supported formats and shader requirements must match the chosen backend. <a class="ref" href="https://gpuopen.com/fidelityfx-spd/">39</a></p>
+<h3 id="dynamic-resolution-temporal-reconstruction-and-vrs">Dynamic resolution, temporal reconstruction and VRS</h3>
+<p>These techniques reduce different costs.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Technique</th>
+<th>Can reduce</th>
+<th>Can remain expensive</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Internal resolution scaling</td>
+<td>Raster samples, many pixel shaders, some targets</td>
+<td>Shadow maps, fixed-size simulation, command submission, final upscale</td>
+</tr>
+<tr>
+<td>Temporal reconstruction</td>
+<td>Base shading resolution for a given perceived detail</td>
+<td>Motion vectors, history management, disocclusion and reconstruction</td>
+</tr>
+<tr>
+<td>Variable-rate shading</td>
+<td>Fragment shader invocations where coarse shading is legal</td>
+<td>Geometry, some raster and memory operations, compute workloads, rate-map generation</td>
+</tr>
+<tr>
+<td>Half-resolution individual effects</td>
+<td>Work and storage for the selected pass</td>
+<td>Depth-aware upsample, thin features and edge treatment</td>
+</tr>
+</tbody>
+</table></div>
+<p>A scale of 0.77 covers approximately 59.3% of full-size pixels. A scale of 0.67 covers 44.9%. Neither implies a proportional change in frame time. Fixed workloads, upsampling and changed LOD choices limit the gain. Always log actual internal dimensions, including rounding and any minimum sizes.</p>
+<p>A stable controller needs delayed timing awareness, bounded steps, a dead band and a policy for invalid samples. Treat camera cuts, resize and shader compilation deliberately. Repeatedly adjusting resolution in response to stale samples can oscillate. If GPU time barely responds at two neighboring scales, hold the resolution and investigate a fixed workload. AQUA already includes an adaptive scale selection path. First compare its response with fixed settings. <a href="../../Runtime/src/lighting.cpp">lighting.cpp</a></p>
+<p>For temporal reconstruction inspect motion vectors on foliage, water, sky, transparent materials, skinned characters and displaced meshes. Check whether jitter is represented consistently, whether history uses previous valid dimensions and whether exposure is handled in the same space. Identify surfaces with unreliable motion and adjust confidence locally. Use clips, not just stills, to reveal trails, boiling and detail loss.</p>
+<p>VRS can be useful on broad, slowly changing, expensive material regions. Query the actual supported rates and tier. Keep thin silhouettes, rapidly changing specular detail, foliage masks, text and high-contrast UI at a safe rate. Include the cost of generating and transitioning a rate image. Review shader operations that assume per-pixel evaluation or derivatives. A rate of 2 × 2 is not a promise of four times the frame rate. <a class="ref" href="https://learn.microsoft.com/en-gb/windows/win32/direct3d12/vrs">16</a> <a class="ref" href="https://gpuopen.com/manuals/fidelityfx_sdk/techniques/variable-shading/">40</a></p>
+<h2 id="13-compute-synchronization-and-backend-choices">13. Compute, synchronization and backend choices</h2>
+<h3 id="compute-group-design">Compute group design</h3>
+<p>A dispatch with 64 threads per group can have very different spatial behavior at 64 × 1, 8 × 8 and 4 × 4 × 4. Match the shape to the memory layout and neighborhood. For a row-major texture, adjacent X coordinates are often a good starting point. For volume work, include the cost of loading neighboring slices. Test group shapes on both target architectures. Compare registers, shared memory, active waves, cache counters, bandwidth and elapsed time. <a class="ref" href="https://developer.nvidia.com/blog/advanced-api-performance-shaders/">1</a> <a class="ref" href="https://gpuopen.com/learn/occupancy-explained/">8</a> <a class="ref" href="https://gpuopen.com/learn/mesh_shaders/mesh_shaders-optimization_and_best_practices/">9</a></p>
+<p>For a radius-one stencil, an 8 × 8 output tile with a full one-pixel apron needs 100 source positions for 64 outputs. A 16 × 16 tile needs 324 for 256. Larger groups improve the geometric reuse ratio but can allocate more shared memory, restrict residency and create a longer tail. Hardware texture caches may already supply most reuse. Benchmark the simple implementation first.</p>
+<p>Group synchronization must be reached by every participating lane according to the shading language's rules. Threads outside an odd-sized image should use masked loads and stores when other lanes still require a shared barrier. Avoid a divergent return before such a barrier. A workgroup barrier is not a device-wide synchronization primitive. Algorithms requiring global completion need a correct inter-dispatch dependency or a proven specialized protocol.</p>
+<p><strong>Compaction.</strong> A global atomic per survivor is a useful baseline. If contention is measured, try counting per wave or group, reserving one range and scattering with local prefix offsets. A parallel append can reorder results. Preserve draw order for blended work and reproducible seeds. A stable prefix scan costs more operations and storage, which may be appropriate for correctness. Compare sparse and dense inputs and test overflow. <a class="ref" href="https://developer.nvidia.com/blog/advanced-api-performance-shaders/">1</a> <a class="ref" href="https://docs.vulkan.org/samples/latest/samples/performance/multi_draw_indirect/README.html">22</a></p>
+<h3 id="asynchronous-compute">Asynchronous compute</h3>
+<p>The goal is to shorten the exposed critical path. A second queue is only a way to express independent work. Graphics and compute can contend for shader cores, memory, caches and power. Two bandwidth-limited tasks may finish more slowly together. Measure graphic and compute durations in isolation and concurrently, then compare actual frame completion. <a class="ref" href="https://gpuopen.com/learn/concurrent-execution-asynchronous-queues/">11</a> <a class="ref" href="https://devblogs.microsoft.com/pix/timing-captures-new/">15</a> <a class="ref" href="https://devblogs.microsoft.com/pix/gpu-captures/">17</a></p>
+<p>Example with hypothetical durations: an independent 2 ms compute task and 5 ms graphics task cost 7 ms if serialized. Ideal overlap would take 5 ms. If contention stretches them to 3.2 and 6.4 ms, and a final wait adds 0.4 ms, the result is 6.8 ms. A more complex schedule has bought just 0.2 ms. If the graphics pass needs the compute result after its first millisecond, even that estimate can be optimistic.</p>
+<p>In AQUA start with a dependency diagram. Current fog lighting consumes lights and shadows. Its integrated result feeds compositing. Plant selection must complete before its indirect consumers. If a task has no independent interval, expressing it on another queue cannot create one. Native queue manipulation behind bgfx can violate its resource tracking. Confirm the selected backend exposes the required scheduling mechanism or treat the proposal as backend work.</p>
+<h3 id="api-specific-pitfalls">API-specific pitfalls</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Backend</th>
+<th>Investigate</th>
+<th>Avoid</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D3D11</td>
+<td>Driver submission, resource hazards, blocking maps, query availability and update strategy</td>
+<td>Synchronous query polling in a loop and assuming D3D12 scheduling controls exist</td>
+</tr>
+<tr>
+<td>D3D12</td>
+<td>Queue timing, transition and UAV barriers, descriptor lifetime, PSO preparation, indirect arguments <a class="ref" href="https://learn.microsoft.com/en-us/windows/desktop/direct3d12/timing">14</a> <a class="ref" href="https://learn.microsoft.com/en-us/windows/desktop/direct3d12/indirect-drawing">18</a> <a class="ref" href="https://learn.microsoft.com/en-us/windows/win32/direct3d12/using-resource-barriers-to-synchronize-resource-states-in-direct3d-12">19</a></td>
+<td>Using a fence on every draw or writing descriptors still consumed by another frame</td>
+</tr>
+<tr>
+<td>Vulkan</td>
+<td>Pool ownership, pipeline cache, descriptor churn, known layouts and narrow dependencies <a class="ref" href="https://docs.vulkan.org/samples/latest/samples/performance/pipeline_cache/README.html">20</a> <a class="ref" href="https://docs.vulkan.org/spec/latest/chapters/cmdbuffers.html">23</a> <a class="ref" href="https://docs.vulkan.org/guide/latest/pipeline_cache.html">24</a> <a class="ref" href="https://docs.vulkan.org/spec/latest/chapters/descriptorsets.html">25</a> <a class="ref" href="https://docs.vulkan.org/samples/latest/samples/performance/pipeline_barriers/README.html">27</a> <a class="ref" href="https://docs.vulkan.org/samples/latest/samples/performance/descriptor_management/README.html">28</a> <a class="ref" href="https://docs.vulkan.org/samples/latest/samples/performance/layout_transitions/README.html">29</a></td>
+<td>Treating a command buffer boundary as a memory dependency</td>
+</tr>
+<tr>
+<td>OpenGL through bgfx</td>
+<td>Driver-specific shader compilation, implicit synchronization, transfer and readback behavior</td>
+<td>Assuming the same shader source produces identical machine code and timing</td>
+</tr>
+<tr>
+<td>Metal or tile-based target</td>
+<td>Attachment lifetimes, memoryless opportunities, pass boundaries, tile traffic <a class="ref" href="https://developer.apple.com/videos/play/wwdc2020/10632/">47</a> <a class="ref" href="https://developer.apple.com/documentation/metal/setting-load-and-store-actions/">48</a></td>
+<td>Preserving transient data across passes that never consume it</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="14-architectural-alternatives-and-when-to-stop">14. Architectural alternatives and when to stop</h2>
+<p>A full renderer rewrite is justified only by a measured structural limit. Compare an incremental path with the alternative using identical scenes, lighting quality, motion and hardware.</p>
+<p><strong>Forward with clustered light lists.</strong> A reasonable candidate when light evaluation dominates and many lights cover limited regions. Retains flexibility for material-specific shading. Cost depends on list lengths and shading overdraw. Measure lists, not just light count. <a class="ref" href="https://diglib.eg.org/items/6342d4d6-5220-4376-a5c6-a153058f4a3c">37</a></p>
+<p><strong>Deferred shading.</strong> Can avoid repeated expensive shading of hidden surfaces and simplify access to surface attributes. Large G-buffers introduce attachment traffic and complex material, MSAA and transparency decisions. First estimate bytes at target resolutions, including reads by lighting and post effects. A renderer with an already effective prepass may gain less than expected.</p>
+<p><strong>Visibility buffer.</strong> Store a compact reference to visible primitives and reconstruct material inputs later. The JCGT work is a valuable starting point for the trade between visibility storage and deferred attribute access. A credible prototype must solve material coherence, derivatives, deformed geometry, alpha masks, primitive identity and vertex fetching. Measure reconstruction and material evaluation together. Do not compare only the visibility pass against a complete forward frame. <a class="ref" href="https://jcgt.org/published/0002/02/04/paper.pdf">32</a></p>
+<p><strong>Geometry virtualization.</strong> Dense geometry compression, meshlet selection and streaming can address larger asset sets. They introduce metadata, residency, decompression, selection and fallback requirements. The fracture test alone cannot justify that engineering cost. First try an offline simplified LOD and measured reuse of damaged variants. <a class="ref" href="https://gpuopen.com/learn/mesh_shaders/mesh_shaders-optimization_and_best_practices/">9</a> <a class="ref" href="https://gpuopen.com/learn/problem_increasing_triangle_density/">10</a></p>
+<p><strong>Stop conditions.</strong> Stop a line of work when its upper bound is beneath measurement noise, the resource it targets is not limiting, the quality trade is unacceptable, or an optimization only transfers the cost to a more critical stage. Record rejected trials with their settings. AQUA's previous negative results are some of its most useful evidence.</p>
+<h2 id="15-ranked-implementation-and-validation-plan">15. Ranked implementation and validation plan</h2>
+<p>The order below is a recommendation under uncertainty. It prioritizes measurement quality, the historical Forest profile and low-risk changes in active paths. It does not assign invented millisecond savings.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Priority</th>
+<th>Experiment</th>
+<th>Primary metric</th>
+<th>Reject or revise if</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>Match delayed GPU IDs to route frames and label every important view</td>
+<td>Valid unique samples, low profiler overhead</td>
+<td>IDs cannot be mapped reliably or timing changes the ranking</td>
+</tr>
+<tr>
+<td>1</td>
+<td>Fixed-scale route matrix plus A/A noise floor</td>
+<td>End-to-end GPU p50 and frame p95</td>
+<td>Runs disagree owing to streaming, pacing or scene drift</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Tighter forest cards and coverage-only depth data</td>
+<td>Depth and material time combined</td>
+<td>New holes, unstable view blends or shadow changes appear</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Audit ORM sampling and common material variants</td>
+<td>Texture requests and material time</td>
+<td>Gradients differ or pipeline hitches offset the gain</td>
+</tr>
+<tr>
+<td>4</td>
+<td>Independent fog XY and Z controls in a diagnostic build</td>
+<td>Injection, integration and composite GPU time</td>
+<td>Banding, leaking light or temporal trails exceed reference</td>
+</tr>
+<tr>
+<td>5</td>
+<td>Water reflection and full-size copy audit</td>
+<td>Reflection and copy time, actual memory traffic</td>
+<td>Background ordering or disocclusions break</td>
+</tr>
+<tr>
+<td>6</td>
+<td>Shadow caster LOD and invalidation audit</td>
+<td>Cascade and receiver time</td>
+<td>Low sun, wind, animated casters or streaming cause stale shadows</td>
+</tr>
+<tr>
+<td>7</td>
+<td>Fractured asset reuse and projected-error LOD</td>
+<td>Draws, shadow work, full GPU time</td>
+<td>Repetition is obvious or outlines pop</td>
+</tr>
+<tr>
+<td>8</td>
+<td>GPU-driven selection or improved compaction for a measured dense case</td>
+<td>Full pass chain and CPU idle gaps</td>
+<td>Savings disappear in ordinary scenes or ordering changes</td>
+</tr>
+<tr>
+<td>9</td>
+<td>Conditional SPD, VRS, async compute or meshlet prototypes</td>
+<td>End-to-end GPU and delivered frame distributions</td>
+<td>Backend reach is too narrow or simpler changes provide the same benefit</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="suggested-regression-gates">Suggested regression gates</h3>
+<ul>
+<li>Keep the same render path, scene, camera, scale and animation schedule across the A/B pair unless the changed item is the experiment.</li>
+<li>Decide in advance how much image difference is acceptable. For a behavior-preserving packet refactor, start with exact or near-exact output. For LOD or temporal changes, compare a reference clip and inspect transition frames, depth and shadow masks separately.</li>
+<li>Require a consistent gain across repeated blocks that is larger than A/A drift. For example, a team might choose the larger of 0.10 ms and twice its measured block-to-block variation for a complex architectural change. This is an example policy. A tiny low-risk fix or a hitch reduction deserves different criteria.</li>
+<li>Report peak memory, shader and pipeline counts, upload bytes and bake time for changes that trade one budget for another.</li>
+<li>Preserve fallback and rollback paths until affected backends pass. Repeat representative tests with the profiler disabled. Keep a negative-results log.</li>
+<li>Tag every chart as new measurement, historical measurement, derived calculation or hypothesis. Keep the raw samples with the build manifest.</li>
+</ul>
+<h3 id="first-three-pull-requests-i-would-prepare">First three pull requests I would prepare</h3>
+<p><strong>1. Timing data quality.</strong> Add a capture exporter next to the existing Studio timing code, a bounded submission-to-route map, a clear warmup flag, view type and frame-ID columns, plus counters for invalid and missing samples. Keep file I/O outside the timed interval. Start with the <a href="measurements.csv">capture sheet</a>. The <a href="timing.hpp">C++ helper</a> is a standalone starting point with synthetic tests. It has not been wired into the engine.</p>
+<p><strong>2. One Forest intervention.</strong> Add a debug overlay showing card area, projected opaque coverage and selected atlas paths. Select the most expensive atlas group, change its geometry or coverage representation and rerun the documented route. Compare texture reads and GPU time at 1080p and 4K. If the current capture refutes the old ranking, follow the current capture.</p>
+<p><strong>3. One non-Forest intervention.</strong> For the heaviest secondary route, test either independent froxel dimensions, legal snapshot reuse, or fracture LOD. Pick the one with the largest measured exposed cost. Submit one isolated optimization with a screenshot pair, a short motion clip or frame sequence, a manifest and paired block results.</p>
+<h2 id="16-evidence-and-reproducibility">16. Evidence and reproducibility</h2>
+<h3 id="aqua-evidence-index">AQUA evidence index</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Evidence</th>
+<th>What it establishes</th>
+<th>What it cannot establish</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="../Triangle-rendering/README.md">Triangle study</a> and <a href="../Triangle-rendering/Reproduce.md">reproduction guide</a></td>
+<td>Historical workload structure and test setup</td>
+<td>Current device behavior on an arbitrary build</td>
+</tr>
+<tr>
+<td><a href="../Triangle-rendering/Forest.md">Forest</a></td>
+<td>Resolution sensitivity and earlier pass breakdown</td>
+<td>How much a new shader will save</td>
+</tr>
+<tr>
+<td><a href="../Triangle-rendering/Vegetation.md">Vegetation</a></td>
+<td>A material pass improvement with inconsistent whole-frame results at one configuration</td>
+<td>A universal benefit for every backend</td>
+</tr>
+<tr>
+<td><a href="../Triangle-rendering/Culling.md">Culling</a></td>
+<td>Scene-dependent benefits and visibility checks</td>
+<td>Guaranteed gains in an open landscape</td>
+</tr>
+<tr>
+<td><a href="../Triangle-rendering/Implementation.md">Trial history</a></td>
+<td>Counter reductions that sometimes failed the full test</td>
+<td>A reason to reject the technique in every future workload</td>
+</tr>
+<tr>
+<td><a href="../DecalBatch/runs.txt">Batching runs</a></td>
+<td>Submission and GPU costs for twelve strips</td>
+<td>Scaling to a city of decals</td>
+</tr>
+<tr>
+<td><a href="../EdgeRelief/runs.txt">Shader relief</a> and <a href="../Bevel/runs.txt">real bevels</a></td>
+<td>Different representations at controlled camera distances</td>
+<td>Relative performance for arbitrary assets</td>
+</tr>
+<tr>
+<td><a href="../Spall/index.html">Stone profile</a> and <a href="../Fracture/index.html">displacement</a></td>
+<td>The practical cost of a combined visual change</td>
+<td>Isolated costs of each shader or mesh operation</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="using-the-companion-files">Using the companion files</h3>
+<p>The timing tests use synthetic timestamp values and the actual bgfx stats type. From the repository root in an x64 Visual Studio developer shell, create a scratch directory and run the following. Build without NDEBUG so assertions execute.</p>
+<pre><code class="language-powershell">New-Item -ItemType Directory -Force build/gpuresearch
+cl /nologo /std:c++20 /EHsc /O2 /IThirdParty\bgfx\include /IThirdParty\bx\include /Fobuild\gpuresearch\test.obj /Febuild\gpuresearch\test.exe Docs\GPU-Performance\timing_test.cpp
+./build/gpuresearch/test.exe
+</code></pre>
+<p>The example stores one measurement per frame ID for one bounded run. Reserve enough space before the run or replace the map with preallocated storage if allocation jitter matters. Process per-view rows separately. The CSV is a header-only schema. Use empty fields for unavailable metrics, never substitute zero for missing time. Keep a separate manifest for the route, build flags, display mode and test procedure.</p>
+<h3 id="research-boundaries">Research boundaries</h3>
+<p>This is a technical synthesis of selected vendor documentation, API specifications, papers, engine guides and local measurements. It is not a systematic review of every published technique. Older GPU Gems and engine-manual examples are used for durable concepts and historical algorithms. Their hardware-specific performance claims are not treated as contemporary forecasts. The external references below are linked at the point of use by number. Check device capabilities, pinned library versions and actual compiled shaders before adopting any recommendation.</p>
+<h2 id="17-annotated-external-references">17. Annotated external references</h2>
+<ol>
+<li>
+<p><a href="https://developer.nvidia.com/blog/advanced-api-performance-shaders/">NVIDIA — Advanced API Performance, Shaders</a> — Check memory access patterns, uniformity, occupancy tradeoffs and group organization against shader samples.</p>
+</li>
+<li>
+<p><a href="https://developer.nvidia.com/blog/?p=71317">NVIDIA — Advanced API Performance, Descriptors</a> — Use to review descriptor indexing, binding density and resource management on NVIDIA hardware.</p>
+</li>
+<li>
+<p><a href="https://developer.nvidia.com/gpugems/gpugems/part-v-performance-and-practicalities/chapter-29-efficient-occlusion-culling">NVIDIA GPU Gems — Efficient Occlusion Culling</a> — Historical treatment of visibility queries, CPU stalls and latency hiding. Apply its scheduling lessons to modern conservative tests.</p>
+</li>
+<li>
+<p><a href="https://developer.nvidia.com/blog/?p=14696">NVIDIA — Vulkan Dos and Don’ts</a> — Practical advice on pipeline creation, memory allocation, synchronization and debug labels.</p>
+</li>
+<li>
+<p><a href="https://developer.nvidia.com/blog/advanced-api-performance-cpus/">NVIDIA — Advanced API Performance, CPUs</a> — Connects CPU-side API choices to queue utilization and pipeline preparation.</p>
+</li>
+<li>
+<p><a href="https://developer.nvidia.com/blog/the-peak-performance-analysis-method-for-optimizing-any-gpu-workload/">NVIDIA — Peak-Performance-Percentage Analysis Method</a> — A method for locating throughput limits and distinguishing active-cycle utilization from total elapsed time.</p>
+</li>
+<li>
+<p><a href="https://gpuopen.com/learn/rdna-performance-guide/">AMD GPUOpen — RDNA Performance Guide</a> — Architecture-specific guidance for pipeline management and GPU workload design. Revalidate on other vendors.</p>
+</li>
+<li>
+<p><a href="https://gpuopen.com/learn/occupancy-explained/">AMD GPUOpen — Occupancy Explained</a> — Explains resident waves, latency hiding and the limits of occupancy as a goal.</p>
+</li>
+<li>
+<p><a href="https://gpuopen.com/learn/mesh_shaders/mesh_shaders-optimization_and_best_practices/">AMD GPUOpen — Mesh Shader Optimization and Best Practices</a> — Guidance on mesh shader group size, output limits and work distribution.</p>
+</li>
+<li>
+<p><a href="https://gpuopen.com/learn/problem_increasing_triangle_density/">AMD GPUOpen — Solving the Dense Geometry Problem</a> — A study of dense geometry representation, quantization and precision choices.</p>
+</li>
+<li>
+<p><a href="https://gpuopen.com/learn/concurrent-execution-asynchronous-queues/">AMD GPUOpen — Leveraging Asynchronous Queues for Concurrent Execution</a> — Useful for identifying independent queue work and understanding contention.</p>
+</li>
+<li>
+<p><a href="https://gpuopen.com/learn/unreal-engine-performance-guide/">AMD GPUOpen — Unreal Engine Performance Guide</a> — Transferable guidance on repeatable benchmarking, fixed steps and isolating GPU limits.</p>
+</li>
+<li>
+<p><a href="https://gpuopen.com/rgp/">AMD GPUOpen — Radeon GPU Profiler</a> — Reference for supported profiling workflows, event analysis and wave occupancy.</p>
+</li>
+<li>
+<p><a href="https://learn.microsoft.com/en-us/windows/desktop/direct3d12/timing">Microsoft Learn — D3D12 Timing</a> — Primary reference for per-queue timestamp frequency and CPU/GPU clock calibration.</p>
+</li>
+<li>
+<p><a href="https://devblogs.microsoft.com/pix/timing-captures-new/">Microsoft PIX — Timing Captures</a> — Use when the interaction of queues, CPU threads, present and time is the question.</p>
+</li>
+<li>
+<p><a href="https://learn.microsoft.com/en-gb/windows/win32/direct3d12/vrs">Microsoft Learn — Variable-Rate Shading</a> — Feature tiers, shading-rate sources, combiners and per-draw or regional controls.</p>
+</li>
+<li>
+<p><a href="https://devblogs.microsoft.com/pix/gpu-captures/">Microsoft PIX — GPU Captures</a> — Explains event inspection, timing interpretation and how replay differs from concurrent execution.</p>
+</li>
+<li>
+<p><a href="https://learn.microsoft.com/en-us/windows/desktop/direct3d12/indirect-drawing">Microsoft Learn — Indirect Drawing</a> — Defines the D3D12 command signature and the contents of argument buffers.</p>
+</li>
+<li>
+<p><a href="https://learn.microsoft.com/en-us/windows/win32/direct3d12/using-resource-barriers-to-synchronize-resource-states-in-direct3d-12">Microsoft Learn — D3D12 Resource Barriers</a> — Primary reference for transition, aliasing and UAV synchronization requirements.</p>
+</li>
+<li>
+<p><a href="https://docs.vulkan.org/samples/latest/samples/performance/pipeline_cache/README.html">Khronos Vulkan Samples — Pipeline Management</a> — A reproducible example of pipeline preparation and reuse.</p>
+</li>
+<li>
+<p><a href="https://docs.vulkan.org/samples/latest/samples/performance/constant_data/README.html">Khronos Vulkan Samples — Constant Data</a> — Compares ways to deliver per-draw information. Retest the alternatives on target devices.</p>
+</li>
+<li>
+<p><a href="https://docs.vulkan.org/samples/latest/samples/performance/multi_draw_indirect/README.html">Khronos Vulkan Samples — GPU Rendering and Multi-Draw Indirect</a> — Illustrates GPU-side draw generation and indirect submission.</p>
+</li>
+<li>
+<p><a href="https://docs.vulkan.org/spec/latest/chapters/cmdbuffers.html">Khronos Vulkan Specification — Command Buffers</a> — Normative recording, lifecycle and synchronization rules for native Vulkan implementations.</p>
+</li>
+<li>
+<p><a href="https://docs.vulkan.org/guide/latest/pipeline_cache.html">Khronos Vulkan Guide — Pipeline Cache</a> — Explains the role of reusable pipeline cache objects alongside application-level caches.</p>
+</li>
+<li>
+<p><a href="https://docs.vulkan.org/spec/latest/chapters/descriptorsets.html">Khronos Vulkan Specification — Descriptor Sets</a> — Normative descriptor layout, binding, update and lifetime details.</p>
+</li>
+<li>
+<p><a href="https://docs.vulkan.org/spec/latest/chapters/renderpass.html">Khronos Vulkan Specification — Render Pass</a> — Attachment use and rendering scope rules that constrain copy removal and pass fusion.</p>
+</li>
+<li>
+<p><a href="https://docs.vulkan.org/samples/latest/samples/performance/pipeline_barriers/README.html">Khronos Vulkan Samples — Using Pipeline Barriers Efficiently</a> — Demonstrates why the placement and scope of dependencies matter for overlap.</p>
+</li>
+<li>
+<p><a href="https://docs.vulkan.org/samples/latest/samples/performance/descriptor_management/README.html">Khronos Vulkan Samples — Descriptor and Buffer Management</a> — A worked example of descriptor reuse and buffer suballocation.</p>
+</li>
+<li>
+<p><a href="https://docs.vulkan.org/samples/latest/samples/performance/layout_transitions/README.html">Khronos Vulkan Samples — Layout Transitions</a> — Case study on known layouts and the bandwidth implications of transitions on tile hardware.</p>
+</li>
+<li>
+<p><a href="https://docs.godotengine.org/en/stable/tutorials/performance/optimizing_3d_performance.html">Godot documentation — Optimizing 3D Performance</a> — Engine-level guidance on visibility, scene organization and content costs.</p>
+</li>
+<li>
+<p><a href="https://docs.unity3d.com/2018.3/Documentation/Manual/OptimizingGraphicsPerformance.html">Unity 2018.3 manual — Optimizing Graphics Performance</a> — Historical guide to bottleneck experiments, especially resolution and geometry tests. Ignore old device-specific budgets.</p>
+</li>
+<li>
+<p><a href="https://jcgt.org/published/0002/02/04/paper.pdf">Burns and Hunt — The Visibility Buffer, JCGT</a> — Research alternative to storing a full material G-buffer. Read alongside the cost of attribute reconstruction.</p>
+</li>
+<li>
+<p><a href="https://jcgt.org/published/0002/02/09/">McGuire and Bavoil — Weighted Blended Order-Independent Transparency, JCGT</a> — Bounded-memory approximate transparency for effects where exact layer composition is unnecessary.</p>
+</li>
+<li>
+<p><a href="https://docs.nvidia.com/nsight-graphics/UserGuide/shader-profiler.html">NVIDIA Nsight Graphics — Shader Profiler</a> — Explains sampled shader analysis for shader-limited work.</p>
+</li>
+<li>
+<p><a href="https://docs.nvidia.com/nsight-graphics/UserGuide/gpu-trace-overview.html">NVIDIA Nsight Graphics — GPU Trace Overview</a> — Describes GPU unit metrics, trace collection and range selection.</p>
+</li>
+<li>
+<p><a href="https://gpuopen.com/learn/rgp1-10/">AMD GPUOpen — RGP Cache Counters</a> — Explains the cache metrics introduced in RGP 1.10. Match counter availability to the actual GPU.</p>
+</li>
+<li>
+<p><a href="https://diglib.eg.org/items/6342d4d6-5220-4376-a5c6-a153058f4a3c">Olsson, Billeter and Assarsson — Clustered Deferred and Forward Shading</a> — Primary paper on grouping visible samples to reduce light evaluations.</p>
+</li>
+<li>
+<p><a href="https://advances.realtimerendering.com/s2015/index.html">Advances in Real-Time Rendering, SIGGRAPH 2015 — Course materials</a> — Production examples include Hillaire on volumetric lighting in Frostbite and Schneider on Horizon clouds.</p>
+</li>
+<li>
+<p><a href="https://gpuopen.com/fidelityfx-spd/">AMD FidelityFX — Single Pass Downsampler</a> — Reference design for generating multiple mip levels in a compute pass.</p>
+</li>
+<li>
+<p><a href="https://gpuopen.com/manuals/fidelityfx_sdk/techniques/variable-shading/">AMD FidelityFX SDK — Variable Shading</a> — Example of a content-adaptive shading rate algorithm. Include the classification pass in any budget.</p>
+</li>
+<li>
+<p><a href="https://github.com/bkaradzic/bgfx/blob/master/docs/internals.rst">bgfx — Internals</a> — Upstream notes on the render thread, encoder ownership and sorting. Confirm behavior against the vendored revision.</p>
+</li>
+<li>
+<p><a href="https://bkaradzic.github.io/bgfx/bgfx.html">bgfx — API Reference</a> — Public interface for stats, resource creation, frame advance and draw submission.</p>
+</li>
+<li>
+<p><a href="https://developer.nvidia.com/gpugems/gpugems/part-ii-lighting-and-shadows/chapter-11-shadow-map-antialiasing">NVIDIA GPU Gems — Shadow Map Antialiasing</a> — Explains filtering, sample placement and edge quality tradeoffs.</p>
+</li>
+<li>
+<p><a href="https://developer.nvidia.com/gpugems/gpugems3/part-ii-light-and-shadows/chapter-10-parallel-split-shadow-maps-programmable-gpus">NVIDIA GPU Gems 3 — Parallel-Split Shadow Maps on Programmable GPUs</a> — Background for cascade placement and allocating shadow detail by depth.</p>
+</li>
+<li>
+<p><a href="https://gpuopen.com/fidelityfx-sssr/">AMD FidelityFX — Stochastic Screen Space Reflections</a> — A reference for ray classification, depth traversal, reconstruction and backend requirements.</p>
+</li>
+<li>
+<p><a href="https://developer.nvidia.com/gpugems/gpugems/part-i-natural-effects/chapter-1-effective-water-simulation-physical-models">NVIDIA GPU Gems — Effective Water Simulation from Physical Models</a> — Describes splitting large-scale geometric waves from fine surface detail.</p>
+</li>
+<li>
+<p><a href="https://developer.apple.com/videos/play/wwdc2020/10632/">Apple WWDC20 — Optimize Metal Performance for Apple Silicon Macs</a> — Examines tile-oriented rendering, pass organization and parallel encoding.</p>
+</li>
+<li>
+<p><a href="https://developer.apple.com/documentation/metal/setting-load-and-store-actions/">Apple Metal — Setting Load and Store Actions</a> — Primary guidance on the preservation or disposal of attachment contents.</p>
+</li>
+</ol></main></div>
+<script>
+const el=id=>document.getElementById(id);
+[[1.92,1.75,1.90],[6.15,6.46,4.03]].forEach((row,i)=>row.forEach((v,j)=>{
+ const b=document.createElement("i");b.style.flex=String(v);b.style.background=["#54d4b8","#f4bf64","#63879b"][j];el("row"+i).appendChild(b)
+}));
+function update(){
+ const read=id=>Number(el(id).value);
+ const frame=read('frame'),pass=read('pass'),speed=read('speed'),fraction=read('fraction'),target=read('target');
+ const gain=pass*(1-1/speed)*fraction/100,after=frame-gain;
+ const scale=read('scale')/100,full=read('full'),half=read('half'),variable=(full-half)/.75,fixed=full-variable;
+ const width=read('width'),height=read('height'),bytes=read('bytes'),copies=read('copies'),fps=read('fps');
+ const size=width*height*bytes/1048576;
+ for(const box of document.querySelectorAll('.calc')){
+  const result=box.querySelector('output');
+  if(![...box.querySelectorAll('input')].every(x=>x.checkValidity())){result.textContent='Enter values in the indicated ranges.';continue}
+  if(result.id==='saving'){
+   result.textContent=pass>frame?'Pass time must fit inside the frame for this model.':gain.toFixed(3)+' ms saved · '+after.toFixed(3)+' ms projected · '+(1000/target-after).toFixed(3)+' ms budget margin';
+  } else if(result.id==='scaled'){
+   result.textContent=fixed<0||variable<0?'The samples do not fit a nonnegative fixed plus area cost model.':fixed.toFixed(2)+' ms fixed + '+variable.toFixed(2)+' ms × scale² = '+(fixed+variable*scale*scale).toFixed(2)+' ms';
+  } else result.textContent=size.toFixed(2)+' MiB per image · '+(2*size*copies).toFixed(2)+' MiB per frame · '+(2*size*copies*fps/1024).toFixed(2)+' GiB/s';
+ }
+}
+document.addEventListener('input',update);update();
+const heads=[...document.querySelectorAll('h2')],links=[...document.querySelectorAll('nav a')];
+function mark(){let n=0;heads.forEach((h,i)=>{if(h.getBoundingClientRect().top<120)n=i});links.forEach((l,i)=>l.classList.toggle('current',i===n))}
+document.addEventListener('scroll',mark,{passive:true});mark();
+</script></body></html>
