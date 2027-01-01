@@ -3,6 +3,12 @@
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
 <!-- engines -->
+## 2027-01-01 (216) - Saint-Barthélemy depth and material rendering
+
+- Added position-only opaque depth programs, reduced fallback map reads and trimmed light and room uploads. Extended ForestGpuBench to load the seven harbor sectors at the player start.
+- [Comparison](SaintGPU/index.html) and [method](SaintGPU/README.md) against 58d10a4 on D3D11. Median frame times fell 2.46-4.16%. Metallic roughness remains dominant with no clear isolated improvement. At 4K p95 rose from 30.99 to 33.71 ms. Small image differences also occur in baseline repeats.
+- RenderTests passed D3D11, Vulkan and D3D12 under CTest. OpenGL exceeded the 60 s timeout and passed directly in 68.33 s. No game export.
+
 ## 2027-01-01 (215) - Forest GPU comparison
 
 - Added ForestGpuBench, earlier rejection for single-view impostors and two FXAA shortcuts. Rebuilt DXBC, GLSL and SPIR-V.

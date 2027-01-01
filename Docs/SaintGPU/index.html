@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AQUA · Saint-Barthélemy GPU comparison</title>
+<style>
+*{box-sizing:border-box}body{margin:4vh auto;padding:0 3vw;max-width:1280px;background:#0d1619;color:#edf4ed;font:16px/1.55 system-ui}header,nav,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+small,a,strong{color:#a7e5c4}small{letter-spacing:.14em}h1{font-size:clamp(26px,4vw,48px);margin:6px 0;letter-spacing:-.04em}
+select,span{padding:7px 14px;background:#0d1619dc;border:1px solid #57756a;color:white;border-radius:6px;font:inherit}
+figure{margin:16px 0;position:relative;aspect-ratio:16/9;overflow:hidden;border-radius:10px}img,input,figure div{position:absolute;inset:0;width:100%;height:100%;margin:0}figure div{width:2px;left:50%;background:white}input{opacity:0;cursor:ew-resize}figure:focus-within{outline:2px solid #a7e5c4}span{position:absolute;top:3%;left:2%}span+span{left:auto;right:2%}
+table{min-width:620px;width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{text-align:right;border-bottom:1px solid #344945;padding:10px 0}th:first-child,td:first-child{text-align:left}p,footer{color:#bdd0c9}footer{margin-top:24px}
+</style>
+<header><div><small>AQUA &nbsp; / &nbsp; SAINT-BARTHÉLEMY &nbsp; / &nbsp; D3D11</small><h1>Harbor at player start</h1></div>
+<select aria-label="Resolution"><option value="1920">1920 × 1080</option><option value="2560">2560 × 1440</option><option value="3840">3840 × 2160</option></select></header>
+<nav><strong>15 matched camera pairs · 7 streamed sectors</strong> <div>Drag the divider or use the arrow keys</div></nav>
+<figure><img alt="After"><img alt="Before"><div></div><span>Before</span><span>After</span><input aria-label="Before image width" type="range" min="0" max="100" value="50"></figure>
+<nav><a id="old">Open original</a>Sample 32 · Static scene<a id="fresh">Open optimized</a></nav>
+<h2>GPU milliseconds · before → after</h2>
+<div style="overflow:auto"><table><thead><tr><th>Resolution</th><th>Depth</th><th>Metallic roughness</th><th>Frame</th><th>Time saved</th></tr></thead><tbody><tr><td>1080p</td><td>2.993 → 2.542</td><td>13.295 → 13.268</td><td>23.251 → 22.681</td><td>2.46%</td></tr><tr><td>1440p</td><td>3.670 → 3.201</td><td>12.349 → 12.323</td><td>24.160 → 23.360</td><td>3.31%</td></tr><tr><td>4K</td><td>3.761 → 3.660</td><td>11.057 → 11.043</td><td>26.184 → 25.094</td><td>4.16%</td></tr></tbody></table></div>
+<p>GeForce RTX 3050 OEM · Direct3D 11 · Four runs in A A B B order. Each run uses the same level and camera motion. Negative savings mean slower rendering.</p>
+<p>Depth time fell by 15.1% at 1080p, 12.8% at 1440p and 2.7% at 4K. Metallic roughness remains the most expensive pass. Its 0.014–0.027 ms change is smaller than the variation between runs. Median frame time fell at each size, but 4K p95 rose from 30.99 to 33.71 ms. The measurements do not establish which individual change caused the frame savings.</p><p>The pictures differ slightly. At sample 32 the mean absolute RGB differences on a 0–255 scale were 0.00012, 0.00307 and 0.00025 from 1080p through 4K. Repeating the original shaders gave 0.00014, 0.00305 and 0.00029. The largest single channel change over all 15 pairs was 75. These captures show no obvious quality loss but do not establish pixel identity.</p><footer><a href="README.md">Method and variability</a><a href="frames.csv">GPU samples</a><a href="passes.txt">Pass timings</a><a href="pixels.txt">Pixel checks</a></footer>
+<script>
+const [after,before]=document.images, size=document.querySelector('select'),slider=document.querySelector('input');
+size.onchange=()=>{
+ document.querySelector('#old').href=before.src='A'+size.value+'.png';
+ document.querySelector('#fresh').href=after.src='B'+size.value+'.png';
+};
+slider.oninput=()=>{
+ before.style.clipPath='inset(0 '+(100-slider.value)+'% 0 0)';
+ document.querySelector('figure div').style.left=slider.value+'%';
+};
+size.onchange();slider.oninput();
+</script></html>
+

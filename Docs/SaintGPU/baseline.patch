@@ -1,0 +1,34 @@
+--- a/Runtime/src/lighting.cpp
++++ b/Runtime/src/lighting.cpp
+@@ -3741,7 +3741,10 @@
+     d.shaderFolder = shaders;
+     d.lit = program(root, "lit");
+     d.depth = program(root, "", "depth");
+-    d.prepass = program(root, "prepass", "lit");
++    // Older shader packs use the full material vertex stage. The shadow
++    // vertex shader uses a premultiplied MVP and can round depth differently.
++    const bool leanDepth = std::filesystem::exists(root / "vs_predepth.bin");
++    d.prepass = leanDepth ? program(root, "", "predepth") : program(root, "prepass", "lit");
+     d.sky = program(root, "sky");
+     d.deepClouds = program(root, "deepclouds", "sky");
+     d.falling = program(root, "falling");
+@@ -3790,7 +3793,7 @@
+     d.extra["color after depth"] = program(root, "farlit", "impostor");
+     d.extra["depth"] = program(root, "farpass", "impostor");
+     d.extra["many"] = program(root, "lit", "many");
+-    d.extra["many depth"] = program(root, "prepass", "many");
++    d.extra["many depth"] = leanDepth ? program(root, "", "manydepth") : program(root, "prepass", "many");
+     d.extra["fade"] = program(root, "litfade", "manyfade");
+     d.extra["fade depth"] = program(root, "prepassfade", "manyfade");
+     d.extra["grass"] = program(root, "lit", "grass");
+@@ -5123,7 +5126,9 @@
+         }
+         bgfx::setUniform(u.at("u_sea"), pool, 3);
+         vec4("u_sunColor", level.sunColor.r * level.sunlight, level.sunColor.g * level.sunlight, level.sunColor.b * level.sunlight, m.soak);
+-        vec4("u_shadowInfo", caps->originBottomLeft ? 1.f : -1.f, caps->homogeneousDepth ? 1.f : 0.f, 0,
++        // A missing surface and occlusion pair binds the white fallback.
++        const bool whiteMaps = m.surface.empty() && m.occlusion.empty();
++        vec4("u_shadowInfo", caps->originBottomLeft ? 1.f : -1.f, caps->homogeneousDepth ? 1.f : 0.f, whiteMaps ? 1.f : 0.f,
+              1.f / resolution);
+         vec4("u_emissive", m.emissive.r, m.emissive.g, m.emissive.b, m.thin > 0 ? -m.thin : m.scatter);
+         vec4("u_maps", m.normalScale, m.occlusionStrength, linear ? 1.f : 0.f, d.textureDistance);

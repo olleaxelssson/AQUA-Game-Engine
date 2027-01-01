@@ -3741,7 +3741,10 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     d.shaderFolder = shaders;
     d.lit = program(root, "lit");
     d.depth = program(root, "", "depth");
-    d.prepass = program(root, "prepass", "lit");
+    // Older shader packs use the full material vertex stage. The shadow
+    // vertex shader uses a premultiplied MVP and can round depth differently.
+    const bool leanDepth = std::filesystem::exists(root / "vs_predepth.bin");
+    d.prepass = leanDepth ? program(root, "", "predepth") : program(root, "prepass", "lit");
     d.sky = program(root, "sky");
     d.deepClouds = program(root, "deepclouds", "sky");
     d.falling = program(root, "falling");
@@ -3790,7 +3793,7 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     d.extra["color after depth"] = program(root, "farlit", "impostor");
     d.extra["depth"] = program(root, "farpass", "impostor");
     d.extra["many"] = program(root, "lit", "many");
-    d.extra["many depth"] = program(root, "prepass", "many");
+    d.extra["many depth"] = leanDepth ? program(root, "", "manydepth") : program(root, "prepass", "many");
     d.extra["fade"] = program(root, "litfade", "manyfade");
     d.extra["fade depth"] = program(root, "prepassfade", "manyfade");
     d.extra["grass"] = program(root, "lit", "grass");
@@ -5089,16 +5092,31 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
     Stats stats = d.counted;
     stats.plants = uint32_t(d.cardPicks);
     auto lamplight = [&] {
-        bgfx::setUniform(u.at("u_lightPos"), pos, 16);
-        bgfx::setUniform(u.at("u_lightDir"), dir, 16);
-        bgfx::setUniform(u.at("u_lightColor"), rgb, 16);
-        bgfx::setUniform(u.at("u_lightCone"), cone, 16);
-        bgfx::setUniform(u.at("u_lightSide"), side, 32);
+        // All readers stop at u_lightCount.x or use the clustered texture.
+        // Do not copy 96 vec4s into the command stream for an unlit street.
+        if (shining) {
+            const auto count = uint16_t(shining);
+            bgfx::setUniform(u.at("u_lightPos"), pos, count);
+            bgfx::setUniform(u.at("u_lightDir"), dir, count);
+            bgfx::setUniform(u.at("u_lightColor"), rgb, count);
+            bgfx::setUniform(u.at("u_lightCone"), cone, count);
+            bgfx::setUniform(u.at("u_lightSide"), side, uint16_t(count * 2));
+        }
         vec4("u_lightCount", float(shining), float(int(d.view)), float(d.lampSize), d.drawn);
         bgfx::setUniform(u.at("u_blocks"), d.blocks, 4);
         bgfx::setTexture(12, u.at("s_lampList"), d.blocks[3][3] > 0 ? d.lists[d.listNow] : d.images.at(""));
     };
     auto clouds = [&] { vec4("u_clouds", d.cloudy(), float(std::fmod(d.air.cloudWay() * .01, 4096.)), level.sunlight, d.graphics.clouds > 1 ? 1.f : 0.f); };
+    // The sea transform and quality settings are constant for this view.
+    const auto& quality = d.graphics;
+    const float levels[]{float(quality.noise), float(quality.normals), float(quality.roughness), float(quality.shadows), float(quality.scattering), float(quality.reflections), float(quality.caustics), float(quality.rim)};
+    float pool[12]{};
+    if (d.sea && linear) {
+        const auto& at = d.sea->place.m;
+        const float wide = at[0] * at[0] + at[2] * at[2], deep = at[8] * at[8] + at[10] * at[10];
+        const float v[]{at[13], float(std::fmod(d.air.seconds, 4096.)), d.sea->clear, 1, at[0] / wide, at[2] / wide, at[8] / deep, at[10] / deep, at[12], at[14], 0, 0};
+        std::copy(v, v + 12, pool);
+    }
     // What every lit draw needs, apart from the object's own values.
     auto lighting = [&](const Material& m) {
         bgfx::setUniform(u.at("u_cascadeVP"), d.cascadeVP, 3);
@@ -5111,19 +5129,12 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
         vec4("u_sunPower", sun.x, sun.y, sun.z, m.uneven);
         const float more[]{m.specular, m.coat, m.sheen, m.grain, m.film, m.depth, m.detail, m.sides, m.capture, m.moss, m.roots, m.shades};
         bgfx::setUniform(u.at("u_more"), more, 3);
-        const auto& g = d.graphics;
-        const float levels[]{float(g.noise), float(g.normals), float(g.roughness), float(g.shadows), float(g.scattering), float(g.reflections), float(g.caustics), float(g.rim)};
         bgfx::setUniform(u.at("u_graphics"), levels, 2);
-        float pool[12]{};
-        if (d.sea && linear) {
-            const auto& at = d.sea->place.m;
-            const float wide = at[0] * at[0] + at[2] * at[2], deep = at[8] * at[8] + at[10] * at[10];
-            const float v[]{at[13], float(std::fmod(d.air.seconds, 4096.)), d.sea->clear, 1, at[0] / wide, at[2] / wide, at[8] / deep, at[10] / deep, at[12], at[14], 0, 0};
-            std::copy(v, v + 12, pool);
-        }
         bgfx::setUniform(u.at("u_sea"), pool, 3);
         vec4("u_sunColor", level.sunColor.r * level.sunlight, level.sunColor.g * level.sunlight, level.sunColor.b * level.sunlight, m.soak);
-        vec4("u_shadowInfo", caps->originBottomLeft ? 1.f : -1.f, caps->homogeneousDepth ? 1.f : 0.f, 0,
+        // A missing surface and occlusion pair binds the white fallback.
+        const bool whiteMaps = m.surface.empty() && m.occlusion.empty();
+        vec4("u_shadowInfo", caps->originBottomLeft ? 1.f : -1.f, caps->homogeneousDepth ? 1.f : 0.f, whiteMaps ? 1.f : 0.f,
              1.f / resolution);
         vec4("u_emissive", m.emissive.r, m.emissive.g, m.emissive.b, m.thin > 0 ? -m.thin : m.scatter);
         vec4("u_maps", m.normalScale, m.occlusionStrength, linear ? 1.f : 0.f, d.textureDistance);
@@ -5137,7 +5148,12 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
         bgfx::setUniform(u.at("u_sh"), d.sh, 9);
         bgfx::setTexture(15, u.at("s_rooms"), d.rooms);
         vec4("u_rooms", linear ? float(d.roomsIn.size()) : 0.f, d.roomSlices, 0, 0);
-        bgfx::setUniform(u.at("u_roomLow"), d.roomLow, mostRooms + 1), bgfx::setUniform(u.at("u_roomHigh"), d.roomHigh, mostRooms + 1), bgfx::setUniform(u.at("u_roomGrid"), d.roomGrid, mostRooms + 1);
+        if (linear && !d.roomsIn.empty()) {
+            const auto count = uint16_t(d.roomsIn.size());
+            bgfx::setUniform(u.at("u_roomLow"), d.roomLow, count);
+            bgfx::setUniform(u.at("u_roomHigh"), d.roomHigh, count);
+            bgfx::setUniform(u.at("u_roomGrid"), d.roomGrid, count);
+        }
         bgfx::setTexture(14, u.at("s_tracks"), d.air.tracks ? d.tracks : d.surfStrength > 0 ? d.surfMap : d.images.at(""));
         vec4("u_coast",d.beach.x,d.beach.z,d.surfStrength,d.air.tracks ? 0.f : d.beach.depths.empty() ? d.surfStrength : -d.surfStrength);
         vec4("u_tracks", d.air.tracks ? d.air.tracks->middleX() : 0, d.air.tracks ? d.air.tracks->middleZ() : 0, d.air.tracks ? 1.f : 0.f, !d.tinted ? 0.f : d.lampPanes ? 2.f : 1.f);

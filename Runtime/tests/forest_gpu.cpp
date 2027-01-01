@@ -1,5 +1,6 @@
-// ForestGpuBench d3d11 old/shaders Runtime/shaders output frames ABBA [profile]
+// ForestGpuBench d3d11 old/shaders Runtime/shaders output frames ABBA [profile|plain] [Saint-Barthelemy.level]
 #include "window.hpp"
+#include <engine/math.hpp>
 #include <algorithm>
 #include <chrono>
 #include <set>
@@ -9,33 +10,58 @@
 int main(int argc, char** argv) {
     if (argc < 7) return 1;
     const int frames=std::stoi(argv[5]);
-    const bool profile=argc>7;
+    const bool profile=argc>7 && std::string(argv[7])=="profile";
+    const bool island=argc>8;
     const fs::path out=argv[4];
     fs::create_directories(out);
     std::ofstream csv(out/"frames.csv");
     csv<<"block,version,width,frame,gpu_ms,draws,triangles\n";
     return withGraphics(argv[1],[&]{
         if(profile) bgfx::setDebug(BGFX_DEBUG_PROFILER);
-        auto level=Level::load("Runtime/assets/Forest.level");
+        auto level=Level::load(island?argv[8]:"Runtime/assets/Forest.level");
+        if(island){
+            // Freeze the spawn sectors and omit gameplay, audio and physics.
+            std::vector<std::pair<std::string,Vec3>> sectors;
+            for(auto& o:level.objects) for(auto& c:o.components)
+                if(c.type=="Region" && length(flat(o.transform.position-Vec3{178,1.45f,60}))<=c.values.at("distance")){
+                    c.values["loaded"]=1; // Suppress the distant proxy, as Regions::shows does.
+                    sectors.emplace_back(c.file,o.transform.position);
+                }
+            CHECK(!sectors.empty());
+            for(auto& [file,offset]:sectors){
+                auto part=Level::load(file);
+                int start=int(level.objects.size());
+                for(auto& o:part.objects){
+                    if(o.parent<0) o.transform.position=o.transform.position+offset;
+                    else o.parent+=start;
+                    level.objects.push_back(std::move(o));
+                }
+            }
+            print("sectors",sectors.size(),"objects",level.objects.size(),"exact",level.look.exact,"lively",level.look.lively);
+        }
         auto poses=level.matrices();
         Jobs jobs;
         int block=0;
         for(char version:std::string(argv[6])){
             CHECK(version=='A' || version=='B');
+            // Release deferred mesh handles before loading another town.
+            if(block) for(int i=0;i<4;i++) bgfx::frame();
             Lighting light(argv[version=='A'?2:3]);
             light.prepare(level,jobs);
-            PostSettings post;
+            PostSettings post=island?level.look:PostSettings{};
             Camera camera{.eye={0,7,-13},.target={0,3,25},.farPlane=900};
+            if(island) camera=Camera{.eye={178,3.2f,60},.target={215,3,20},.farPlane=4200};
             for(int w:{1920,2560,3840}){
                 uint16_t h=uint16_t(w*9/16);
                 Target target(uint16_t(w),h);
                 auto draw=[&](int i){
                     light.poll();
-                    camera.eye.x=8*std::sin(i*.025f);
+                    camera.eye.x=island?178+0.6f*std::sin(i*.025f):8*std::sin(i*.025f);
                     return light.render(level,poses,camera,uint16_t(w),h,post,0,target.buffer.idx);
                 };
                 light.cut();
-                for(int i=0;i<48;i++) draw(i-48),bgfx::frame();
+                const int warmup=island && w==1920 ? 240 : 48;
+                for(int i=-warmup;i<0;i++) draw(i),bgfx::frame();
                 if(!frames){
                     for(int i:{0,32,63,94,126}){
                         light.cut();

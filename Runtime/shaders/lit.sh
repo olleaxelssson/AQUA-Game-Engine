@@ -936,12 +936,24 @@ void main(){
 #endif
     float coarse=u_graphics[0].z<0.5?1024.0:u_graphics[0].z<1.5?4.0:1.0; // Of the roughness map.
     vec2 sx=coarse>1.0?dFdx(v_uv)*coarse:dx,sy=coarse>1.0?dFdy(v_uv)*coarse:dy;
+#ifdef MESH_MAPS
+    // u_shadowInfo.z identifies the white fallback pair. Triplanar
+    // projections can drop small weights, so retain their original sum.
+    vec3 orm=vec3_splat(1.0);
+    BRANCH if(u_shadowInfo.z<0.5 || share.x>=0.0)
+        orm=vec3(mapped(s_occlusion,uv,dx,dy,share,p,px,py).r,mapped(s_surface,uv,sx,sy,share,p,px*coarse,py*coarse).gb);
+#else
     vec3 orm=vec3(mapped(s_occlusion,uv,dx,dy,share,p,px,py).r,mapped(s_surface,uv,sx,sy,share,p,px*coarse,py*coarse).gb);
+#endif
 #ifdef LAYERED
     orm.rg*=layerOrm;
 #endif
     float rough=v_tint.w*orm.g;
-    vec3 glow=mapped(s_emission,uv,dx,dy,share,p,px,py).rgb;
+    vec3 glow=vec3_splat(1.0);
+#ifdef MESH_MAPS
+    BRANCH if(any(notEqual(u_emissive.rgb,vec3_splat(0.0))))
+#endif
+        glow=mapped(s_emission,uv,dx,dy,share,p,px,py).rgb;
 #ifdef GROUND
     if(u_blocks[3].w>0.5) glow=vec3_splat(1.0);
 #endif
