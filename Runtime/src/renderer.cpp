@@ -1,4 +1,5 @@
 #include "internal.hpp"
+#include "pipeline_cache.hpp"
 #include <algorithm>
 #include <bgfx/bgfx.h>
 #include <bimg/bimg.h>
@@ -239,8 +240,13 @@ Stats Renderer::submit(uint16_t width, uint16_t height, const Camera& cam, uint1
     }
     return stats;
 }
-bgfx::CallbackI& graphicsCallback() {
-    static struct : bgfx::CallbackI {
+bgfx::CallbackI& graphicsCallback(bool cacheD3D12) {
+    struct Callback final : bgfx::CallbackI {
+        PipelineCache cache;
+        explicit Callback(bool enabled) : cache(enabled) {}
+        uint32_t cacheReadSize(uint64_t key) override { return cache.size(key); }
+        bool cacheRead(uint64_t key, void* data, uint32_t size) override { return cache.read(key, data, size); }
+        void cacheWrite(uint64_t key, const void* data, uint32_t size) override { cache.write(key, data, size); }
         void fatal(const char*, uint16_t, bgfx::Fatal::Enum, const char* text) override {
             error("graphics", "{}", text); // Such as: Device is lost, with the reason.
             std::abort();                  // Nothing can be drawn from here on. reportCrashes writes the report.
@@ -265,7 +271,12 @@ bgfx::CallbackI& graphicsCallback() {
             bimg::imageWriteTga(&out, w, h, w * 4, pixels.data(), false, flip);
             bx::close(&out);
         }
-    } callback;
-    return callback;
+    };
+    if (cacheD3D12) {
+        static Callback cached(true);
+        return cached;
+    }
+    static Callback plain(false);
+    return plain;
 }
 } // namespace engine

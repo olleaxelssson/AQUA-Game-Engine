@@ -512,7 +512,7 @@ class Player : public host::App {
         }
         bgfx::Init init;
         init.type = args.api == bgfx::RendererType::Count ? graphicsApis[settings.api].second : args.api;
-        init.callback = &graphicsCallback();
+        init.callback = &graphicsCallback(init.type == bgfx::RendererType::Direct3D12);
         if (filming)
             init.type = bgfx::RendererType::Direct3D11, init.callback = &*filming, init.swapChain.formatColor = bgfx::TextureFormat::RGBA8; // bgfx swaps red and blue of any window that it captures.
         init.vendorId = args.vendor;

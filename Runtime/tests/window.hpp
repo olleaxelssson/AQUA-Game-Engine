@@ -42,7 +42,7 @@ Image paint(auto color) {
     return image;
 }
 // Runs the test with this graphics API: d3d11, d3d12, vk or gl. The result is for main.
-inline int withGraphics(const std::string& api, const std::function<void()>& test) {
+inline int withGraphics(const std::string& api, const std::function<void()>& test, bgfx::CallbackI* callback = nullptr) {
     using Type = bgfx::RendererType;
     HWND hwnd = CreateWindowW(L"STATIC", L"Engine test", WS_OVERLAPPEDWINDOW, 0, 0, 320, 240, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
     if (!hwnd)
@@ -50,6 +50,7 @@ inline int withGraphics(const std::string& api, const std::function<void()>& tes
     bgfx::renderFrame();
     bgfx::Init init;
     init.type = api == "vk" ? Type::Vulkan : api == "gl" ? Type::OpenGL : api == "d3d12" ? Type::Direct3D12 : Type::Direct3D11;
+    init.callback = callback;
     init.swapChain.nwh = hwnd, init.swapChain.width = 320, init.swapChain.height = 240;
     if (!bgfx::init(init))
         return 3;

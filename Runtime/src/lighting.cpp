@@ -566,6 +566,21 @@ struct Lighting::Data : Kept {
     float fog[4]{0, 0, 1, 0}, fogStart = 0, fogLight = 0, fogShade = 0; // Of the frame being rendered. draw() has none.
     bgfx::VertexLayout layout;
     std::map<std::string, bgfx::UniformHandle> uniform;
+    // Resolve the lit draw bindings once per renderer. The map still owns the handles.
+    struct LitBindings {
+        bgfx::UniformHandle s_ao, s_base, s_bend, s_depth, s_emission;
+        bgfx::UniformHandle s_env, s_lampList, s_lamps, s_last, s_normal;
+        bgfx::UniformHandle s_occlusion, s_panes, s_rooms, s_surface, s_tracks;
+        bgfx::UniformHandle s_visible, u_before, u_bend, u_blocks, u_camForward;
+        bgfx::UniformHandle u_cascade, u_cascadeVP, u_clouds, u_coast, u_cut;
+        bgfx::UniformHandle u_depthProj, u_emissive, u_env, u_eyeRough, u_fog;
+        bgfx::UniformHandle u_fogStart, u_graphics, u_lampVP, u_lightColor;
+        bgfx::UniformHandle u_lightCone, u_lightCount, u_lightDir, u_lightPos, u_lightSide;
+        bgfx::UniformHandle u_maps, u_mirror, u_more;
+        bgfx::UniformHandle u_push, u_roomGrid, u_roomHigh, u_roomLow;
+        bgfx::UniformHandle u_rooms, u_sea, u_sh, u_shadowInfo, u_sunColor;
+        bgfx::UniformHandle u_sunPower, u_sway, u_tintMetal, u_tracks;
+    } litBindings{};
     std::map<std::string, bgfx::VertexBufferHandle> models;
     struct Dynamic {
         bgfx::DynamicVertexBufferHandle buffer;
@@ -796,9 +811,9 @@ struct Lighting::Data : Kept {
     void setCut(const Material& m) const { // For the shaders with cut.sh.
         const bool holes = hasHoles(m);
         const float v[4]{holes ? m.cutout : 0, exact && lively ? 1.f : 0.f};
-        bgfx::setUniform(uniform.at("u_cut"), v);
+        bgfx::setUniform(litBindings.u_cut, v);
         if (holes)
-            bgfx::setTexture(0, uniform.at("s_base"), cutImage(m));
+            bgfx::setTexture(0, litBindings.s_base, cutImage(m));
     }
     // The key of a color picture, see PostSettings::exact. The text is there until the next call on this thread.
     bool exact = false, lively = false; // See PostSettings.
@@ -2050,7 +2065,11 @@ struct Lighting::Data : Kept {
                 auto view = picked;
                 if (o.open != 0)
                     view.other = {.none = true}, view.main.none |= o.open >= 1, view.main.fade = o.open > 0 ? o.open - 1 : view.main.flat ? 0 : 2;
-                part.inView.push_back({i, view, test ? &box : nullptr});
+                // Once the grid exists, even a small hidden rigid part can save a
+                // separate material draw. Keep the existing grid construction budget.
+                const bool smallRigid = hiding && rigid && !blades && o.open == 0 && !pick.none &&
+                                        o.material.roots == 0 && o.material.shades == 0;
+                part.inView.push_back({i, view, (test || smallRigid) ? &box : nullptr});
                 // A wall is drawn with all its triangles, and with few. Or it has boxes in it.
                 const float size = 2 * round * perMeter / (height * std::max(distance - round, cam.nearPlane));
                 if (hiding && size > .3f && o.open == 0 && !blades && !pick.flat && picked.other.none && o.details.empty() && !hasHoles(o.material) && o.material.graph.empty()) {
@@ -2702,10 +2721,10 @@ struct Lighting::Data : Kept {
         const float v[4]{float(std::fmod(air.seconds + air.swayed, 2 * 3.14159265358979 * 100)), swing(), air.breeze > 0 ? .0045f * air.breeze * air.breeze : 0,
                          lively ? 1 + float(std::fmod(air.carried + air.seconds * 1.6, 14. * 256)) : 0.f};
         const float bend[4]{(float(trodden.middleX) + .5f) * BendField::cell, (float(trodden.middleZ) + .5f) * BendField::cell, trodden.any && bgfx::isValid(bendMap) ? 1.f : 0.f};
-        bgfx::setUniform(uniform.at("u_sway"), v);
-        bgfx::setUniform(uniform.at("u_push"), pushes, 8);
-        bgfx::setUniform(uniform.at("u_bend"), bend);
-        bgfx::setTexture(11, uniform.at("s_bend"), bgfx::isValid(bendMap) ? bendMap : images.at(""));
+        bgfx::setUniform(litBindings.u_sway, v);
+        bgfx::setUniform(litBindings.u_push, pushes, 8);
+        bgfx::setUniform(litBindings.u_bend, bend);
+        bgfx::setTexture(11, litBindings.s_bend, bgfx::isValid(bendMap) ? bendMap : images.at(""));
     }
     // Sets the instances of a draw. Returns how many fit in this frame's memory.
     static uint32_t setInstances(const std::vector<Instance>& all) {
@@ -3876,6 +3895,28 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     for (auto key : {"u_tintMetal", "u_eyeRough", "u_sunPower", "u_clouds", "u_flat", "u_lightCount", "u_cascade", "u_camForward", "u_shadowInfo", "u_emissive",
                      "u_spectrum", "u_coast", "u_rings", "u_bend", "u_maps", "u_open", "u_openWay", "u_post", "u_texel", "u_depthProj", "u_ssao", "u_contact", "u_env", "u_fog", "u_fogStart", "u_ground", "u_grass", "u_impostor", "u_atlas", "u_upper", "u_frame", "u_sunColor", "u_drop", "u_fall", "u_tracks", "u_grade", "u_gradeTint", "u_sway", "u_water", "u_waterMore", "u_waves", "u_flow", "u_decal", "u_decalWay", "u_edgeStrip", "u_relief", "u_receiver", "u_shafts", "u_dof", "u_adapt", "u_rooms", "u_steady", "u_mirror", "u_mist", "u_glass", "u_film", "u_screen", "u_ink", "u_steps", "u_sky", "u_cut", "u_fur"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Vec4);
+    d.litBindings = {
+        .s_ao = d.uniform.at("s_ao"), .s_base = d.uniform.at("s_base"), .s_bend = d.uniform.at("s_bend"),
+        .s_depth = d.uniform.at("s_depth"), .s_emission = d.uniform.at("s_emission"), .s_env = d.uniform.at("s_env"),
+        .s_lampList = d.uniform.at("s_lampList"), .s_lamps = d.uniform.at("s_lamps"), .s_last = d.uniform.at("s_last"),
+        .s_normal = d.uniform.at("s_normal"), .s_occlusion = d.uniform.at("s_occlusion"), .s_panes = d.uniform.at("s_panes"),
+        .s_rooms = d.uniform.at("s_rooms"), .s_surface = d.uniform.at("s_surface"), .s_tracks = d.uniform.at("s_tracks"),
+        .s_visible = d.uniform.at("s_visible"), .u_before = d.uniform.at("u_before"), .u_bend = d.uniform.at("u_bend"),
+        .u_blocks = d.uniform.at("u_blocks"), .u_camForward = d.uniform.at("u_camForward"), .u_cascade = d.uniform.at("u_cascade"),
+        .u_cascadeVP = d.uniform.at("u_cascadeVP"), .u_clouds = d.uniform.at("u_clouds"), .u_coast = d.uniform.at("u_coast"),
+        .u_cut = d.uniform.at("u_cut"), .u_depthProj = d.uniform.at("u_depthProj"), .u_emissive = d.uniform.at("u_emissive"),
+        .u_env = d.uniform.at("u_env"), .u_eyeRough = d.uniform.at("u_eyeRough"), .u_fog = d.uniform.at("u_fog"),
+        .u_fogStart = d.uniform.at("u_fogStart"), .u_graphics = d.uniform.at("u_graphics"),
+        .u_lampVP = d.uniform.at("u_lampVP"), .u_lightColor = d.uniform.at("u_lightColor"), .u_lightCone = d.uniform.at("u_lightCone"),
+        .u_lightCount = d.uniform.at("u_lightCount"), .u_lightDir = d.uniform.at("u_lightDir"), .u_lightPos = d.uniform.at("u_lightPos"),
+        .u_lightSide = d.uniform.at("u_lightSide"), .u_maps = d.uniform.at("u_maps"), .u_mirror = d.uniform.at("u_mirror"),
+        .u_more = d.uniform.at("u_more"),
+        .u_push = d.uniform.at("u_push"), .u_roomGrid = d.uniform.at("u_roomGrid"),
+        .u_roomHigh = d.uniform.at("u_roomHigh"), .u_roomLow = d.uniform.at("u_roomLow"), .u_rooms = d.uniform.at("u_rooms"),
+        .u_sea = d.uniform.at("u_sea"), .u_sh = d.uniform.at("u_sh"), .u_shadowInfo = d.uniform.at("u_shadowInfo"),
+        .u_sunColor = d.uniform.at("u_sunColor"), .u_sunPower = d.uniform.at("u_sunPower"), .u_sway = d.uniform.at("u_sway"),
+        .u_tintMetal = d.uniform.at("u_tintMetal"), .u_tracks = d.uniform.at("u_tracks"),
+    };
     auto flags = BGFX_TEXTURE_RT | BGFX_SAMPLER_MIN_POINT | BGFX_SAMPLER_MAG_POINT | BGFX_SAMPLER_U_CLAMP |
                  BGFX_SAMPLER_V_CLAMP;
     auto atlas = bgfx::createTexture2D(3 * resolution, resolution, false, 1, bgfx::TextureFormat::D32F, flags);
@@ -5091,22 +5132,27 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
     auto environment = bgfx::isValid(d.env) ? d.env : d.flatEnv;
     Stats stats = d.counted;
     stats.plants = uint32_t(d.cardPicks);
+    const auto& bindings = d.litBindings;
+    auto set4 = [](bgfx::UniformHandle handle, float a, float b, float c, float f) {
+        const float values[]{a,b,c,f};
+        bgfx::setUniform(handle, values);
+    };
     auto lamplight = [&] {
         // All readers stop at u_lightCount.x or use the clustered texture.
         // Do not copy 96 vec4s into the command stream for an unlit street.
         if (shining) {
             const auto count = uint16_t(shining);
-            bgfx::setUniform(u.at("u_lightPos"), pos, count);
-            bgfx::setUniform(u.at("u_lightDir"), dir, count);
-            bgfx::setUniform(u.at("u_lightColor"), rgb, count);
-            bgfx::setUniform(u.at("u_lightCone"), cone, count);
-            bgfx::setUniform(u.at("u_lightSide"), side, uint16_t(count * 2));
+            bgfx::setUniform(bindings.u_lightPos, pos, count);
+            bgfx::setUniform(bindings.u_lightDir, dir, count);
+            bgfx::setUniform(bindings.u_lightColor, rgb, count);
+            bgfx::setUniform(bindings.u_lightCone, cone, count);
+            bgfx::setUniform(bindings.u_lightSide, side, uint16_t(count * 2));
         }
-        vec4("u_lightCount", float(shining), float(int(d.view)), float(d.lampSize), d.drawn);
-        bgfx::setUniform(u.at("u_blocks"), d.blocks, 4);
-        bgfx::setTexture(12, u.at("s_lampList"), d.blocks[3][3] > 0 ? d.lists[d.listNow] : d.images.at(""));
+        set4(bindings.u_lightCount, float(shining), float(int(d.view)), float(d.lampSize), d.drawn);
+        bgfx::setUniform(bindings.u_blocks, d.blocks, 4);
+        bgfx::setTexture(12, bindings.s_lampList, d.blocks[3][3] > 0 ? d.lists[d.listNow] : d.images.at(""));
     };
-    auto clouds = [&] { vec4("u_clouds", d.cloudy(), float(std::fmod(d.air.cloudWay() * .01, 4096.)), level.sunlight, d.graphics.clouds > 1 ? 1.f : 0.f); };
+    auto clouds = [&] { set4(bindings.u_clouds, d.cloudy(), float(std::fmod(d.air.cloudWay() * .01, 4096.)), level.sunlight, d.graphics.clouds > 1 ? 1.f : 0.f); };
     // The sea transform and quality settings are constant for this view.
     const auto& quality = d.graphics;
     const float levels[]{float(quality.noise), float(quality.normals), float(quality.roughness), float(quality.shadows), float(quality.scattering), float(quality.reflections), float(quality.caustics), float(quality.rim)};
@@ -5119,66 +5165,66 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
     }
     // What every lit draw needs, apart from the object's own values.
     auto lighting = [&](const Material& m) {
-        bgfx::setUniform(u.at("u_cascadeVP"), d.cascadeVP, 3);
+        bgfx::setUniform(bindings.u_cascadeVP, d.cascadeVP, 3);
         lamplight();
         clouds();
-        vec4("u_cascade", d.splits[0], d.splits[1], d.splits[2], level.shadows ? 1.f : 0.f);
-        vec4("u_camForward", forward.x, forward.y, forward.z, 0);
-        vec4("u_eyeRough", cam.eye.x, cam.eye.y, cam.eye.z, m.roughness);
-        vec4("u_tintMetal", m.color.r, m.color.g, m.color.b, m.metallic);
-        vec4("u_sunPower", sun.x, sun.y, sun.z, m.uneven);
+        set4(bindings.u_cascade, d.splits[0], d.splits[1], d.splits[2], level.shadows ? 1.f : 0.f);
+        set4(bindings.u_camForward, forward.x, forward.y, forward.z, 0);
+        set4(bindings.u_eyeRough, cam.eye.x, cam.eye.y, cam.eye.z, m.roughness);
+        set4(bindings.u_tintMetal, m.color.r, m.color.g, m.color.b, m.metallic);
+        set4(bindings.u_sunPower, sun.x, sun.y, sun.z, m.uneven);
         const float more[]{m.specular, m.coat, m.sheen, m.grain, m.film, m.depth, m.detail, m.sides, m.capture, m.moss, m.roots, m.shades};
-        bgfx::setUniform(u.at("u_more"), more, 3);
-        bgfx::setUniform(u.at("u_graphics"), levels, 2);
-        bgfx::setUniform(u.at("u_sea"), pool, 3);
-        vec4("u_sunColor", level.sunColor.r * level.sunlight, level.sunColor.g * level.sunlight, level.sunColor.b * level.sunlight, m.soak);
+        bgfx::setUniform(bindings.u_more, more, 3);
+        bgfx::setUniform(bindings.u_graphics, levels, 2);
+        bgfx::setUniform(bindings.u_sea, pool, 3);
+        set4(bindings.u_sunColor, level.sunColor.r * level.sunlight, level.sunColor.g * level.sunlight, level.sunColor.b * level.sunlight, m.soak);
         // A missing surface and occlusion pair binds the white fallback.
         const bool whiteMaps = m.surface.empty() && m.occlusion.empty();
-        vec4("u_shadowInfo", caps->originBottomLeft ? 1.f : -1.f, caps->homogeneousDepth ? 1.f : 0.f, whiteMaps ? 1.f : 0.f,
+        set4(bindings.u_shadowInfo, caps->originBottomLeft ? 1.f : -1.f, caps->homogeneousDepth ? 1.f : 0.f, whiteMaps ? 1.f : 0.f,
              1.f / resolution);
-        vec4("u_emissive", m.emissive.r, m.emissive.g, m.emissive.b, m.thin > 0 ? -m.thin : m.scatter);
-        vec4("u_maps", m.normalScale, m.occlusionStrength, linear ? 1.f : 0.f, d.textureDistance);
-        bgfx::setTexture(1, u.at("s_depth"), bgfx::getTexture(d.shadow));
-        bgfx::setTexture(6, u.at("s_ao"), ao == UINT16_MAX || mode >= Mode::Over ? d.images.at("") : bgfx::TextureHandle{ao});
-        bgfx::setTexture(7, u.at("s_env"), environment);
+        set4(bindings.u_emissive, m.emissive.r, m.emissive.g, m.emissive.b, m.thin > 0 ? -m.thin : m.scatter);
+        set4(bindings.u_maps, m.normalScale, m.occlusionStrength, linear ? 1.f : 0.f, d.textureDistance);
+        bgfx::setTexture(1, bindings.s_depth, bgfx::getTexture(d.shadow));
+        bgfx::setTexture(6, bindings.s_ao, ao == UINT16_MAX || mode >= Mode::Over ? d.images.at("") : bgfx::TextureHandle{ao});
+        bgfx::setTexture(7, bindings.s_env, environment);
         const bool lamps = !d.lampVP.empty();
         if (lamps)
-            bgfx::setUniform(u.at("u_lampVP"), d.lampVP.data(), uint16_t(d.lampVP.size()));
-        bgfx::setTexture(13, u.at("s_lamps"), lamps ? bgfx::getTexture(d.lampShadow) : d.images.at(""));
-        bgfx::setUniform(u.at("u_sh"), d.sh, 9);
-        bgfx::setTexture(15, u.at("s_rooms"), d.rooms);
-        vec4("u_rooms", linear ? float(d.roomsIn.size()) : 0.f, d.roomSlices, 0, 0);
+            bgfx::setUniform(bindings.u_lampVP, d.lampVP.data(), uint16_t(d.lampVP.size()));
+        bgfx::setTexture(13, bindings.s_lamps, lamps ? bgfx::getTexture(d.lampShadow) : d.images.at(""));
+        bgfx::setUniform(bindings.u_sh, d.sh, 9);
+        bgfx::setTexture(15, bindings.s_rooms, d.rooms);
+        set4(bindings.u_rooms, linear ? float(d.roomsIn.size()) : 0.f, d.roomSlices, 0, 0);
         if (linear && !d.roomsIn.empty()) {
             const auto count = uint16_t(d.roomsIn.size());
-            bgfx::setUniform(u.at("u_roomLow"), d.roomLow, count);
-            bgfx::setUniform(u.at("u_roomHigh"), d.roomHigh, count);
-            bgfx::setUniform(u.at("u_roomGrid"), d.roomGrid, count);
+            bgfx::setUniform(bindings.u_roomLow, d.roomLow, count);
+            bgfx::setUniform(bindings.u_roomHigh, d.roomHigh, count);
+            bgfx::setUniform(bindings.u_roomGrid, d.roomGrid, count);
         }
-        bgfx::setTexture(14, u.at("s_tracks"), d.air.tracks ? d.tracks : d.surfStrength > 0 ? d.surfMap : d.images.at(""));
-        vec4("u_coast",d.beach.x,d.beach.z,d.surfStrength,d.air.tracks ? 0.f : d.beach.depths.empty() ? d.surfStrength : -d.surfStrength);
-        vec4("u_tracks", d.air.tracks ? d.air.tracks->middleX() : 0, d.air.tracks ? d.air.tracks->middleZ() : 0, d.air.tracks ? 1.f : 0.f, !d.tinted ? 0.f : d.lampPanes ? 2.f : 1.f);
-        bgfx::setTexture(10, u.at("s_panes"), d.tinted ? bgfx::getTexture(d.paneMap) : d.images.at(""));
-        vec4("u_env", level.ambient, d.roof >= 0 ? std::clamp(d.air.wet, 0.f, 1.f) : 0.f, d.roof >= 0 ? std::clamp(d.air.white, 0.f, 1.f) : 0.f, d.exact ? 1.f : 0.f);
-        vec4("u_fog", d.fog[0], d.fog[1], d.fog[2], d.fog[3]);
-        vec4("u_fogStart", d.fogStart, std::clamp(d.air.gloom, 0.f, 1.f), 0, 0);
+        bgfx::setTexture(14, bindings.s_tracks, d.air.tracks ? d.tracks : d.surfStrength > 0 ? d.surfMap : d.images.at(""));
+        set4(bindings.u_coast,d.beach.x,d.beach.z,d.surfStrength,d.air.tracks ? 0.f : d.beach.depths.empty() ? d.surfStrength : -d.surfStrength);
+        set4(bindings.u_tracks, d.air.tracks ? d.air.tracks->middleX() : 0, d.air.tracks ? d.air.tracks->middleZ() : 0, d.air.tracks ? 1.f : 0.f, !d.tinted ? 0.f : d.lampPanes ? 2.f : 1.f);
+        bgfx::setTexture(10, bindings.s_panes, d.tinted ? bgfx::getTexture(d.paneMap) : d.images.at(""));
+        set4(bindings.u_env, level.ambient, d.roof >= 0 ? std::clamp(d.air.wet, 0.f, 1.f) : 0.f, d.roof >= 0 ? std::clamp(d.air.white, 0.f, 1.f) : 0.f, d.exact ? 1.f : 0.f);
+        set4(bindings.u_fog, d.fog[0], d.fog[1], d.fog[2], d.fog[3]);
+        set4(bindings.u_fogStart, d.fogStart, std::clamp(d.air.gloom, 0.f, 1.f), 0, 0);
     };
     auto image = [&](const std::string& key, const char* fallback) {
         auto it = d.images.find(key);
         return it != d.images.end() ? it->second : d.images.at(fallback);
     };
     auto textures = [&](const Material& m) {
-        bgfx::setTexture(0, u.at("s_base"), image(d.named(m), ""));
-        bgfx::setTexture(2, u.at("s_normal"), image(normalKey(m), "@normal"));
-        bgfx::setTexture(3, u.at("s_surface"), image(m.surface, ""));
-        bgfx::setTexture(4, u.at("s_occlusion"), image(m.occlusion, ""));
-        bgfx::setTexture(5, u.at("s_emission"), image(d.named(m.emission), ""));
+        bgfx::setTexture(0, bindings.s_base, image(d.named(m), ""));
+        bgfx::setTexture(2, bindings.s_normal, image(normalKey(m), "@normal"));
+        bgfx::setTexture(3, bindings.s_surface, image(m.surface, ""));
+        bgfx::setTexture(4, bindings.s_occlusion, image(m.occlusion, ""));
+        bgfx::setTexture(5, bindings.s_emission, image(d.named(m.emission), ""));
         const bool shows = d.mirrored && mode == Mode::AfterDepth && behind != UINT16_MAX;
-        bgfx::setTexture(8, u.at("s_visible"), shows ? bgfx::TextureHandle{behind} : d.images.at(""), BGFX_SAMPLER_POINT | BGFX_SAMPLER_UVW_CLAMP);
-        bgfx::setTexture(9, u.at("s_last"), shows ? d.past : d.images.at(""), BGFX_SAMPLER_UVW_CLAMP);
-        vec4("u_mirror", shows ? d.mirrors : 0.f, 0, 0, 0);
+        bgfx::setTexture(8, bindings.s_visible, shows ? bgfx::TextureHandle{behind} : d.images.at(""), BGFX_SAMPLER_POINT | BGFX_SAMPLER_UVW_CLAMP);
+        bgfx::setTexture(9, bindings.s_last, shows ? d.past : d.images.at(""), BGFX_SAMPLER_UVW_CLAMP);
+        set4(bindings.u_mirror, shows ? d.mirrors : 0.f, 0, 0, 0);
         if (shows) {
-            bgfx::setUniform(u.at("u_before"), d.before.m);
-            vec4("u_depthProj", 0, 0, proj.m[10], proj.m[14]);
+            bgfx::setUniform(bindings.u_before, d.before.m);
+            set4(bindings.u_depthProj, 0, 0, proj.m[10], proj.m[14]);
         }
     };
     // What lies on the finished scene. nearest: a picture of it, for water. behind: its depth. ao: the light in the air.

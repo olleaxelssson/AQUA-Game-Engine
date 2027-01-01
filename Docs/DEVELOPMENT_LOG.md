@@ -3,6 +3,12 @@
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
 <!-- engines -->
+## 2027-01-01 (217) - Harbor material submission and D3D12 pipeline cache
+
+- Cached lit uniform bindings, checked small rigid parts against existing occlusion coverage, added benchmark CPU submission and p99 output, and enabled a bounded D3D12 pipeline cache in Studio and Player.
+- [Comparison](HarborMaterials/index.html) and [report](HarborMaterials/README.md) against f71d479. D3D11 metallic time dropped 19.5-35.0% and frame medians dropped 7.85-19.20%. D3D12 GPU time did not improve. Images differed slightly. Retained the original and repeat checks.
+- Built Studio and Player. RenderTests passed directly on all four backends. Verified cache reuse and recovery in an isolated folder. No game export.
+
 ## 2027-01-01 (216) - Saint-Barthélemy depth and material rendering
 
 - Added position-only opaque depth programs, reduced fallback map reads and trimmed light and room uploads. Extended ForestGpuBench to load the seven harbor sectors at the player start.

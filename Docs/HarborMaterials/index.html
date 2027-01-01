@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AQUA · Saint-Barthélemy GPU comparison</title>
+<style>
+*{box-sizing:border-box}body{margin:4vh auto;padding:0 3vw;max-width:1280px;background:#0d1619;color:#edf4ed;font:16px/1.55 system-ui}header,nav,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+small,a,strong{color:#a7e5c4}small{letter-spacing:.14em}h1{font-size:clamp(26px,4vw,48px);margin:6px 0;letter-spacing:-.04em}
+select,span{padding:7px 14px;background:#0d1619dc;border:1px solid #57756a;color:white;border-radius:6px;font:inherit}
+figure{margin:16px 0;position:relative;aspect-ratio:16/9;overflow:hidden;border-radius:10px}img,input,figure div{position:absolute;inset:0;width:100%;height:100%;margin:0}figure div{width:2px;left:50%;background:white}input{opacity:0;cursor:ew-resize}figure:focus-within{outline:2px solid #a7e5c4}span{position:absolute;top:3%;left:2%}span+span{left:auto;right:2%}
+table{min-width:620px;width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{text-align:right;border-bottom:1px solid #344945;padding:10px 0}th:first-child,td:first-child{text-align:left}p,footer{color:#bdd0c9}footer{margin-top:24px}
+</style>
+<header><div><small>AQUA &nbsp; / &nbsp; SAINT-BARTHÉLEMY &nbsp; / &nbsp; D3D11</small><h1>Harbor material rendering</h1></div>
+<select aria-label="Resolution"><option value="1920">1920 × 1080</option><option value="2560">2560 × 1440</option><option value="3840">3840 × 2160</option></select></header>
+<nav><strong>15 matched camera pairs · 7 streamed sectors</strong> <div>Drag the divider or use the arrow keys</div></nav>
+<figure><img alt="After"><img alt="Before"><div></div><span>Before</span><span>After</span><input aria-label="Before image width" type="range" min="0" max="100" value="50"></figure>
+<nav><a id="old">Open original</a>Sample 32 · Static scene<a id="fresh">Open optimized</a></nav>
+<h2>GPU milliseconds · before → after</h2>
+<div style="overflow:auto"><table><thead><tr><th>Resolution</th><th>Depth</th><th>Metallic roughness</th><th>Frame</th><th>Time saved</th></tr></thead><tbody><tr><td>1080p</td><td>2.528 → 2.523</td><td>12.029 → 8.780</td><td>21.534 → 18.113</td><td>15.89%</td></tr><tr><td>1440p</td><td>3.198 → 3.178</td><td>12.372 → 8.036</td><td>23.243 → 18.781</td><td>19.20%</td></tr><tr><td>4K</td><td>3.530 → 3.536</td><td>10.823 → 8.708</td><td>24.538 → 22.611</td><td>7.85%</td></tr></tbody></table></div>
+<p>GeForce RTX 3050 OEM · Direct3D 11 · Four runs in A B B A order. Each run uses the same level and camera motion. Negative savings mean slower rendering.</p>
+<p>The metallic roughness pass used 27.0% less time at 1080p, 35.0% less at 1440p and 19.5% less at 4K. Its elapsed GPU timestamps include gaps while the CPU submits commands. Resolving shader handles once and rejecting covered rigid parts can reduce both the commands and the time the GPU waits for them. The test measures these changes together.</p><p>The images look alike but differ numerically. At sample 32 the mean absolute RGB error was 0.00023, 0.00522 and 0.01077 on a 0–255 scale. Repeating the baseline alone gave 0.00250, 0.00307 and 0.01003. No resolution, quality or LOD settings changed.</p><h2>Direct3D 12 cross-check</h2>
+<p>One run per version. GPU frame time was flat or slightly higher. This test preceded the separate pipeline cache check.</p>
+<div style="overflow:auto"><table>
+<thead><tr><th>Native size</th><th>Metallic roughness (ms)</th><th>GPU frame (ms)</th><th>Wall time (ms)</th></tr></thead>
+<tbody><tr><td>1080p</td><td>4.776 → 4.747</td><td>15.546 → 15.594</td><td>20.98 → 17.66</td></tr>
+<tr><td>1440p</td><td>6.501 → 6.794</td><td>19.001 → 19.216</td><td>22.13 → 19.85</td></tr>
+<tr><td>4K</td><td>10.726 → 10.728</td><td>27.214 → 27.274</td><td>27.46 → 27.60</td></tr></tbody></table></div>
+<footer><a href="README.md">Method and variability</a><a href="frames.csv">GPU samples</a><a href="passes.txt">Pass timings</a><a href="pixels.txt">Pixel checks</a></footer>
+<script>
+const [after,before]=document.images, size=document.querySelector('select'),slider=document.querySelector('input');
+size.onchange=()=>{
+ document.querySelector('#old').href=before.src='A'+size.value+'.png';
+ document.querySelector('#fresh').href=after.src='B'+size.value+'.png';
+};
+slider.oninput=()=>{
+ before.style.clipPath='inset(0 '+(100-slider.value)+'% 0 0)';
+ document.querySelector('figure div').style.left=slider.value+'%';
+};
+size.onchange();slider.oninput();
+</script></html>
+

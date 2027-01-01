@@ -1,0 +1,248 @@
+A1
+sectors 7 objects 4153 exact 0 lively 1
+block 0 A 1920 wall 21.572
+AO blur 150 0.022528 0.023552
+Bloom downsample 600 0.006144 0.01024
+Bloom prefilter 150 0.044032 0.047104
+Bloom upsample 600 0.014336 0.04096
+Depth prepass 150 2.53133 3.16621
+Fog light over the scene 150 0.0768 0.078848
+GPU 150 21.759 22.8178
+Keep picture 219 0.0768 0.084992
+Light in the fog 190 0.187392 0.393216
+Metallic roughness 150 12.3791 13.652
+Nearest depth 150 0.038912 0.043008
+SSAO 150 0.237568 0.294912
+Scene copy 150 0.078848 0.088064
+Steady edges 150 0.303104 0.309248
+Sun cascade 0 300 3.44986 3.78675
+Sun cascade 1 150 0.1536 0.161792
+Sun cascade 2 150 1.28717 1.60666
+Tone mapping 150 0.115712 0.116736
+Water and air 150 0.142336 0.146432
+block 0 A 2560 wall 23.5494
+AO blur 139 0.037888 0.037888
+Bloom downsample 556 0.00512 0.01536
+Bloom prefilter 139 0.072704 0.079872
+Bloom upsample 556 0.018432 0.069632
+Depth prepass 139 3.20307 3.83078
+Fog light over the scene 139 0.113664 0.114688
+GPU 139 23.4107 25.7208
+Keep picture 204 0.136192 0.156672
+Light in the fog 174 0.173056 0.36352
+Metallic roughness 139 12.5563 14.8019
+Nearest depth 139 0.068608 0.0768
+SSAO 139 0.45568 0.592896
+Scene copy 139 0.139264 0.15872
+Steady edges 139 0.520192 0.529408
+Sun cascade 0 278 3.43757 3.79187
+Sun cascade 1 139 0.155648 0.16896
+Sun cascade 2 139 1.32506 1.66195
+Tone mapping 139 0.125952 0.139264
+Water and air 139 0.187392 0.190464
+block 0 A 3840 wall 24.6174
+AO blur 150 0.078848 0.080896
+Bloom downsample 600 0.008192 0.026624
+Bloom prefilter 150 0.1536 0.169984
+Bloom upsample 600 0.038912 0.169984
+Depth prepass 150 3.50413 4.1175
+Fog light over the scene 150 0.24576 0.253952
+GPU 150 24.6385 26.368
+Keep picture 214 0.301056 0.53248
+Light in the fog 199 0.172032 0.203776
+Metallic roughness 150 10.9804 12.6966
+Nearest depth 150 0.149504 0.176128
+SSAO 150 1.16531 1.76538
+Scene copy 150 0.308224 0.52736
+Steady edges 150 1.16429 1.48992
+Sun cascade 0 300 3.43552 3.75603
+Sun cascade 1 150 0.147456 0.155648
+Sun cascade 2 150 1.23494 1.50118
+Tone mapping 150 0.277504 0.311296
+Water and air 150 0.374784 0.384
+B1
+sectors 7 objects 4153 exact 0 lively 1
+block 0 B 1920 wall 18.0606
+AO blur 150 0.022528 0.023552
+Bloom downsample 600 0.006144 0.01024
+Bloom prefilter 150 0.043008 0.047104
+Bloom upsample 600 0.014336 0.039936
+Depth prepass 150 2.51802 3.12525
+Fog light over the scene 150 0.0768 0.078848
+GPU 150 17.9026 19.5942
+Keep picture 209 0.075776 0.083968
+Light in the fog 201 0.187392 0.217088
+Metallic roughness 150 8.61491 10.239
+Nearest depth 150 0.038912 0.044032
+SSAO 150 0.23552 0.290816
+Scene copy 150 0.078848 0.095232
+Steady edges 150 0.30208 0.3072
+Sun cascade 0 300 3.42835 4.02739
+Sun cascade 1 150 0.151552 0.16384
+Sun cascade 2 150 1.27693 1.59334
+Tone mapping 150 0.114688 0.115712
+Water and air 150 0.14336 0.147456
+block 0 B 2560 wall 18.5641
+AO blur 133 0.037888 0.037888
+Bloom downsample 532 0.00512 0.013312
+Bloom prefilter 133 0.072704 0.079872
+Bloom upsample 532 0.018432 0.068608
+Depth prepass 133 3.1785 3.8103
+Fog light over the scene 133 0.11264 0.116736
+GPU 133 18.5999 19.3915
+Keep picture 187 0.136192 0.166912
+Light in the fog 173 0.181248 0.212992
+Metallic roughness 133 7.84794 8.56166
+Nearest depth 133 0.068608 0.078848
+SSAO 133 0.453632 0.59904
+Scene copy 133 0.139264 0.15872
+Steady edges 133 0.518144 0.530432
+Sun cascade 0 266 3.43347 3.79085
+Sun cascade 1 133 0.154624 0.165888
+Sun cascade 2 133 1.31891 1.6425
+Tone mapping 133 0.125952 0.13824
+Water and air 133 0.185344 0.188416
+block 0 B 3840 wall 22.7207
+AO blur 150 0.078848 0.080896
+Bloom downsample 600 0.009216 0.027648
+Bloom prefilter 150 0.1536 0.164864
+Bloom upsample 600 0.039936 0.147456
+Depth prepass 150 3.52563 4.16973
+Fog light over the scene 150 0.246784 0.256
+GPU 150 22.5034 24.319
+Keep picture 211 0.301056 0.3328
+Light in the fog 187 0.173056 0.68096
+Metallic roughness 150 8.59341 9.68294
+Nearest depth 150 0.150528 0.173056
+SSAO 150 1.17043 1.73568
+Scene copy 150 0.310272 0.386048
+Steady edges 150 1.16531 1.18682
+Sun cascade 0 300 3.43654 4.09805
+Sun cascade 1 150 0.146432 0.155648
+Sun cascade 2 150 1.24109 1.52371
+Tone mapping 150 0.277504 0.3072
+Water and air 150 0.375808 0.385024
+B2
+sectors 7 objects 4153 exact 0 lively 1
+block 0 B 1920 wall 18.3949
+AO blur 150 0.022528 0.023552
+Bloom downsample 600 0.006144 0.01024
+Bloom prefilter 150 0.044032 0.045056
+Bloom upsample 600 0.014336 0.04096
+Depth prepass 150 2.52826 3.17338
+Fog light over the scene 150 0.0768 0.078848
+GPU 150 18.262 19.9875
+Keep picture 208 0.0768 0.086016
+Light in the fog 194 0.188416 0.434176
+Metallic roughness 150 8.94464 10.5032
+Nearest depth 150 0.038912 0.043008
+SSAO 150 0.236544 0.293888
+Scene copy 150 0.079872 0.095232
+Steady edges 150 0.303104 0.311296
+Sun cascade 0 300 3.43245 3.58912
+Sun cascade 1 150 0.1536 0.16384
+Sun cascade 2 150 1.28717 1.55955
+Tone mapping 150 0.114688 0.116736
+Water and air 150 0.144384 0.146432
+block 0 B 2560 wall 19.2984
+AO blur 134 0.037888 0.038912
+Bloom downsample 536 0.00512 0.013312
+Bloom prefilter 134 0.072704 0.079872
+Bloom upsample 536 0.018432 0.067584
+Depth prepass 134 3.17747 3.77549
+Fog light over the scene 134 0.11264 0.131072
+GPU 134 19.0833 21.9484
+Keep picture 192 0.135168 0.15872
+Light in the fog 170 0.172032 0.205824
+Metallic roughness 134 8.22374 10.7315
+Nearest depth 134 0.068608 0.078848
+SSAO 134 0.453632 0.589824
+Scene copy 134 0.139264 0.172032
+Steady edges 134 0.519168 0.53248
+Sun cascade 0 268 3.44064 3.76525
+Sun cascade 1 134 0.154624 0.166912
+Sun cascade 2 134 1.3271 1.6599
+Tone mapping 134 0.125952 0.142336
+Water and air 134 0.186368 0.222208
+block 0 B 3840 wall 22.509
+AO blur 148 0.079872 0.082944
+Bloom downsample 592 0.009216 0.027648
+Bloom prefilter 148 0.154624 0.171008
+Bloom upsample 592 0.039936 0.150528
+Depth prepass 148 3.54611 4.3223
+Fog light over the scene 148 0.247808 0.258048
+GPU 148 22.7072 25.1709
+Keep picture 213 0.30208 0.371712
+Light in the fog 190 0.173056 0.2048
+Metallic roughness 148 8.82278 10.6783
+Nearest depth 148 0.151552 0.178176
+SSAO 148 1.1776 1.67526
+Scene copy 148 0.310272 0.388096
+Steady edges 148 1.17658 1.48685
+Sun cascade 0 296 3.43654 3.84102
+Sun cascade 1 148 0.149504 0.160768
+Sun cascade 2 148 1.25952 1.57184
+Tone mapping 148 0.279552 0.310272
+Water and air 148 0.379904 0.38912
+A2
+sectors 7 objects 4153 exact 0 lively 1
+block 0 A 1920 wall 21.401
+AO blur 150 0.022528 0.023552
+Bloom downsample 600 0.006144 0.01024
+Bloom prefilter 150 0.043008 0.048128
+Bloom upsample 600 0.014336 0.04096
+Depth prepass 150 2.52416 3.16621
+Fog light over the scene 150 0.0768 0.079872
+GPU 150 21.0289 23.8234
+Keep picture 210 0.0768 0.094208
+Light in the fog 200 0.18432 0.219136
+Metallic roughness 150 11.6797 14.2715
+Nearest depth 150 0.038912 0.044032
+SSAO 150 0.237568 0.292864
+Scene copy 150 0.078848 0.096256
+Steady edges 150 0.30208 0.311296
+Sun cascade 0 300 3.42934 3.7888
+Sun cascade 1 150 0.152576 0.162816
+Sun cascade 2 150 1.27795 1.55648
+Tone mapping 150 0.115712 0.116736
+Water and air 150 0.141312 0.145408
+block 0 A 2560 wall 22.9946
+AO blur 129 0.036864 0.037888
+Bloom downsample 516 0.00512 0.014336
+Bloom prefilter 129 0.072704 0.078848
+Bloom upsample 516 0.018432 0.068608
+Depth prepass 129 3.19283 3.83386
+Fog light over the scene 129 0.11264 0.115712
+GPU 129 23.0298 24.7235
+Keep picture 184 0.136192 0.167936
+Light in the fog 164 0.17408 0.485376
+Metallic roughness 129 12.1876 13.5209
+Nearest depth 129 0.068608 0.078848
+SSAO 129 0.453632 0.600064
+Scene copy 129 0.140288 0.172032
+Steady edges 129 0.519168 0.530432
+Sun cascade 0 258 3.4345 3.82771
+Sun cascade 1 129 0.154624 0.16896
+Sun cascade 2 129 1.32506 1.67117
+Tone mapping 129 0.125952 0.139264
+Water and air 129 0.185344 0.190464
+block 0 A 3840 wall 24.3234
+AO blur 150 0.079872 0.08192
+Bloom downsample 600 0.009216 0.026624
+Bloom prefilter 150 0.154624 0.16896
+Bloom upsample 600 0.039936 0.150528
+Depth prepass 150 3.55533 4.17382
+Fog light over the scene 150 0.247808 0.257024
+GPU 150 24.4521 25.7341
+Keep picture 207 0.303104 0.375808
+Light in the fog 190 0.17408 0.2048
+Metallic roughness 150 10.666 11.904
+Nearest depth 150 0.150528 0.171008
+SSAO 150 1.17862 1.77869
+Scene copy 150 0.311296 0.57344
+Steady edges 150 1.18477 1.51859
+Sun cascade 0 300 3.43347 3.78368
+Sun cascade 1 150 0.150528 0.165888
+Sun cascade 2 150 1.24723 1.58003
+Tone mapping 150 0.279552 0.310272
+Water and air 150 0.37888 0.390144

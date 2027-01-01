@@ -353,7 +353,7 @@ struct Studio : host::App {
         info("studio", "Starting on {}", bgfx::getRendererName(args.api));
         bgfx::Init init;
         init.type = args.api;
-        init.callback = &graphicsCallback();
+        init.callback = &graphicsCallback(init.type == bgfx::RendererType::Direct3D12);
         init.vendorId = args.vendor;
         init.swapChain.nwh = host::window();
         init.swapChain.width = w;

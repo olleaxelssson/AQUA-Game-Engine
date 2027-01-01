@@ -99,9 +99,12 @@ int main(int argc, char** argv) {
                 }
                 std::map<std::string,std::vector<double>> series;
                 std::set<uint32_t> seen;
+                std::vector<double> submit;
                 auto start=std::chrono::steady_clock::now();
                 for(int i=0;i<frames;i++){
+                    const auto begin=std::chrono::steady_clock::now();
                     auto counts=draw(i);
+                    submit.push_back(std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-begin).count());
                     bgfx::frame();
                     auto& s=*bgfx::getStats();
                     if(s.gpuTimerFreq<=0 || s.gpuTimeEnd<=s.gpuTimeBegin || !seen.insert(s.gpuFrameNum).second) continue;
@@ -117,13 +120,14 @@ int main(int argc, char** argv) {
                 double wall=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()/frames;
                 CHECK(!seen.empty());
                 print("block",block,version,w,"wall",wall);
+                series["CPU submit"]=std::move(submit);
                 for(auto& [name,a]:series){
                     std::ranges::sort(a);
-                    print(name,a.size(),a[a.size()/2],a[a.size()*95/100]);
+                    print(name,a.size(),a[a.size()/2],a[a.size()*95/100],a[a.size()*99/100]);
                 }
                 csv.flush();
             }
             block++;
         }
-    });
+    }, std::string(argv[1])=="d3d12" ? &graphicsCallback(true) : nullptr);
 }

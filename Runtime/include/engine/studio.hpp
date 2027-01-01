@@ -46,7 +46,7 @@ struct LitVertex {
     std::array<uint8_t, 4> color{255, 255, 255, 255}; // Multiplies the material: red, green and blue as in a color picture, and how solid it is, for Cut out.
 };
 // For bgfx::Init::callback. Says in the log why the graphics driver stopped. Without it bgfx ends the program without a reason.
-bgfx::CallbackI& graphicsCallback();
+bgfx::CallbackI& graphicsCallback(bool cacheD3D12 = false);
 // One thing that takes memory, for a list.
 struct MemoryUse {
     std::string kind, name; // kind: Picture, Mesh, Sound and so on.

@@ -1,0 +1,61 @@
+sectors 7 objects 4153 exact 0 lively 1
+block 0 A 1920 wall 20.9834
+AO blur 150 0.022528 0.023552
+Bloom downsample 600 0.00512 0.01024
+Bloom prefilter 150 0.04096 0.04608
+Bloom upsample 600 0.014336 0.04096
+Depth prepass 150 2.07565 2.6624
+Fog light over the scene 150 0.075776 0.075776
+GPU 150 15.5464 16.329
+Keep picture 150 0.093184 0.11776
+Light in the fog 150 0.142336 0.144384
+Metallic roughness 150 4.77594 5.39648
+Nearest depth 150 0.039936 0.044032
+SSAO 150 0.259072 0.311296
+Scene copy 150 0.079872 0.098304
+Steady edges 150 0.304128 0.31232
+Sun cascade 0 300 3.37814 3.71798
+Sun cascade 1 150 0.152576 0.161792
+Sun cascade 2 150 1.26771 1.60768
+Tone mapping 150 0.13472 0.13696
+Water and air 150 0.159744 0.164864
+block 0 A 2560 wall 22.1281
+AO blur 150 0.037888 0.038912
+Bloom downsample 600 0.00512 0.013312
+Bloom prefilter 150 0.069632 0.075776
+Bloom upsample 600 0.018432 0.067584
+Depth prepass 150 2.56819 3.18669
+Fog light over the scene 150 0.130048 0.447488
+GPU 150 19.0009 19.733
+Keep picture 151 0.162816 0.205824
+Light in the fog 152 0.141312 0.14336
+Metallic roughness 150 6.50138 7.20077
+Nearest depth 150 0.069632 0.3328
+SSAO 150 0.498688 0.657408
+Scene copy 150 0.140288 0.172032
+Steady edges 150 0.533504 0.545792
+Sun cascade 0 300 3.38115 3.70915
+Sun cascade 1 150 0.1536 0.166912
+Sun cascade 2 150 1.30662 1.62509
+Tone mapping 150 0.219392 0.487264
+Water and air 150 0.251904 0.257024
+block 0 A 3840 wall 27.4623
+AO blur 148 0.079872 0.082944
+Bloom downsample 592 0.008192 0.026624
+Bloom prefilter 148 0.150528 0.165888
+Bloom upsample 592 0.039936 0.149504
+Depth prepass 148 3.55328 4.13184
+Fog light over the scene 148 0.290816 0.293888
+GPU 148 27.2135 28.1739
+Keep picture 150 0.364544 0.463872
+Light in the fog 148 0.142336 0.144384
+Metallic roughness 148 10.7264 11.6664
+Nearest depth 148 0.149504 0.16896
+SSAO 148 1.33222 2.16371
+Scene copy 148 0.310272 0.387072
+Steady edges 148 1.20525 1.54214
+Sun cascade 0 296 3.38643 3.78106
+Sun cascade 1 148 0.154624 0.16896
+Sun cascade 2 148 1.37421 1.72339
+Tone mapping 148 0.466912 0.680832
+Water and air 148 0.51712 0.528384
