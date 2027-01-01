@@ -3,6 +3,12 @@
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
 <!-- engines -->
+## 2027-01-01 (220) - Retain sun cascades as the camera travels
+
+- Keep each light projection while all eight receiver corners, overlap and the filter margins fit. Check caster height and the original texel size. Use the fixed depth layer during camera motion and revalidate the geometry of each cascade.
+- [Comparison](ShadowTravel/index.html) and [report](ShadowTravel/README.md) against b74714d. Saint-Barthélemy D3D11 harbor draws fell 33–36%. At 4K the far static cascade appeared in 10 of 240 GPU samples. Frame time varied substantially between runs. Read both timings before estimating game performance.
+- Reproduced a 3 cm translation invalidating the old cache. Tested retention and compared with a fresh render after a cut. Built Player and Studio. All four renderer suites passed. Compared 15 readbacks. No game export.
+
 ## 2027-01-01 (219) - Separate fixed and moving sun shadow casters
 
 - Added an on-demand 12 MiB static depth atlas. Retain fixed casters per cascade, restore the depth map and draw moving bodies and foliage over it. Camera projection changes can still force full shadow draws.

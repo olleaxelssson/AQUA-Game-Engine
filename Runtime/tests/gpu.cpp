@@ -223,6 +223,14 @@ void Tests::shadowCasters() {
     const auto fresh = capture();
     const auto cached = capture();
     CHECK(sample.reusedSun && fresh == cached);
+    look.eye.x += .03f;
+    look.target.x += .03f;
+    auto translated = capture();
+    CHECK(sample.reusedSun);
+    light.cut();
+    CHECK(changed(translated, capture()) < sizePx * sizePx / 100);
+    look.eye.x = look.target.x = 0;
+    light.cut();
     stage.objects[1].transform.position.x = 1;
     const auto moved = capture();
     CHECK(!sample.reusedSun && moved != cached);

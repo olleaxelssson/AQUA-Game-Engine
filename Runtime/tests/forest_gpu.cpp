@@ -125,13 +125,20 @@ int main(int argc, char** argv) {
                             CHECK(raw.read(reinterpret_cast<char*>(before.data()),before.size()));
                             size_t changed=0;
                             int worst=0;
+                            uint64_t rgbError=0, overEight=0;
                             for(size_t p=0;p<pixels.size();p+=4){
                                 int delta=0;
-                                for(int c=0;c<4;c++) delta=std::max(delta,std::abs(int(pixels[p+c])-before[p+c]));
+                                for(int c=0;c<4;c++){
+                                    int error=std::abs(int(pixels[p+c])-before[p+c]);
+                                    delta=std::max(delta,error);
+                                    if(c<3) rgbError+=error;
+                                    if(c==2 && delta>8) ++overEight;
+                                }
                                 changed+=delta!=0;
                                 worst=std::max(worst,delta);
                             }
                             print("compare",tag,changed,worst,counts.draws,counts.triangles);
+                            print("rgb",tag,double(rgbError)/(3.*w*h),overEight);
                         }
                         if(i==32){
                             for(size_t p=3;p<pixels.size();p+=4) pixels[p]=255;

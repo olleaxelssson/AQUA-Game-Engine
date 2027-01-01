@@ -272,7 +272,34 @@ void whiteBalance(float k, float t, float out[12]) {
     }
 }
 // top: how far things that cast a shadow reach toward the sun, from the eye.
-void cascades(const Level& level, const Camera& cam, float aspect, bool homogeneous, float top, Matrix vp[3], float splits[3]) {
+// Retain the light-space texel grid while the new receiver slice fits.
+// The projection and the depth contents have independent validity checks.
+struct SunWindow {
+    Matrix vp;
+    bx::Vec3 sun{0, 0, 0}, center{0, 0, 0};
+    float radius = 0, nearest = 0;
+    bool covers(const Camera& cam, bx::Vec3 light, bx::Vec3 middle, float size,
+                float highest, float from, float to, float tx, float ty, bool homogeneous) const {
+        if (radius != size || light.x != sun.x || light.y != sun.y || light.z != sun.z ||
+            highest > nearest || bx::length(bx::sub(middle, center)) > radius / 8)
+            return false;
+        const auto forward = bx::normalize(bx::sub(vec(cam.target), vec(cam.eye)));
+        const auto right = bx::normalize(bx::cross(vec(cam.up), forward));
+        const auto up = bx::cross(forward, right);
+        // All eight corners must fit, including the cascade cross-fade and
+        // the three-texel footprint used by Receivers. Never stretch a texel.
+        for (int i = 0; i < 8; ++i) {
+            const auto ray = bx::add(forward, bx::add(bx::mul(right, i & 1 ? tx : -tx), bx::mul(up, i & 2 ? ty : -ty)));
+            const auto point = bx::add(vec(cam.eye), bx::mul(ray, i & 4 ? to : from));
+            const auto clip = bx::mul(point, vp.m);
+            if (!(std::max(std::abs(clip.x), std::abs(clip.y)) <= 1 - 6.f / resolution &&
+                  clip.z >= (homogeneous ? -1.f : 0.f) && clip.z <= 1.f))
+                return false;
+        }
+        return true;
+    }
+};
+void cascades(const Level& level, const Camera& cam, float aspect, bool homogeneous, float top, Matrix vp[3], float splits[3], SunWindow* windows, float guardX, float guardY) {
     auto sun = bx::normalize(vec(level.sun));
     auto eye = vec(cam.eye);
     auto forward = bx::normalize(bx::sub(vec(cam.target), eye));
@@ -297,11 +324,19 @@ void cascades(const Level& level, const Camera& cam, float aspect, bool homogene
         }
         const auto center = bx::add(eye, bx::mul(forward, ahead));
         radius = std::ceil(radius * 16) / 16; // A stable size keeps the texel grid fixed while turning.
+        if (windows && windows[i].covers(cam, sun, center, radius, bx::dot(eye, sun) + top, from, to,
+                                         tx * guardX, ty * guardY, homogeneous)) {
+            vp[i] = windows[i].vp;
+            from = to * .9f;
+            continue;
+        }
         Matrix lv, lp;
         auto lightUp = std::abs(sun.y) > .99f ? bx::Vec3{1, 0, 0} : bx::Vec3{0, 1, 0};
         // Room for casters between the sun and the slice.
         // From Donut, CascadedShadowMap::SetupForPlanarViewStable (lightSpaceZUp), MIT, (c) NVIDIA Corporation. See Docs/Borrowed-code.md.
-        const float pull = std::max(radius + 60, top - bx::dot(bx::sub(center, eye), sun));
+        // The near plane sits 10 cm in front of the light. Leave that space
+        // and a small rounding margin above the highest caster in a tall scene.
+        const float pull = std::max(radius + 60, top - bx::dot(bx::sub(center, eye), sun) + (windows ? .125f : 0.f));
         bx::mtxLookAt(lv.m, bx::add(center, bx::mul(sun, pull)), center, lightUp);
         bx::mtxOrtho(lp.m, -radius, radius, -radius, radius, .1f, pull + radius, 0, homogeneous);
         bx::mtxMul(vp[i].m, lv.m, lp.m);
@@ -311,6 +346,8 @@ void cascades(const Level& level, const Camera& cam, float aspect, bool homogene
         lp.m[12] += ox;
         lp.m[13] += oy;
         bx::mtxMul(vp[i].m, lv.m, lp.m);
+        if (windows)
+            windows[i] = {vp[i], sun, center, radius, bx::dot(center, sun) + pull - .1f};
         from = to * .9f; // The shader goes over into the next slice there.
     }
 }
@@ -505,6 +542,9 @@ struct Lighting::Data : Kept {
     bgfx::FrameBufferHandle fixedSun = BGFX_INVALID_HANDLE;
     bool layered = false, drawingMoving = false;
     Matrix cascadeVP[3];
+    std::array<SunWindow, 3> windows{};
+    bool travelling = false;
+    Matrix lastView{};
     float splits[3]{};
     // The far shadow map of the sun stays for a second picture, see Lighting::reuseFarSun.
     struct FarSun {
@@ -903,6 +943,7 @@ struct Lighting::Data : Kept {
     void invalidate() {
         clearTiles();
         layered = false;
+        windows = {};
         previousPlants.bytes.clear();
         previousSun.bytes.clear();
         scratch.bytes.clear();
@@ -1793,11 +1834,17 @@ struct Lighting::Data : Kept {
                 top = std::max(top, highest);
             });
         }
-        cascades(level, cam, float(width) / height, homogeneous, std::min(top, 5000.f), cascadeVP, splits);
+        const bool anchor = far && level.shadows && !current && !plain && !reuseSun && cam.ortho <= 0 &&
+                            std::abs(cam.shift[0]) <= 1.f / width && std::abs(cam.shift[1]) <= 1.f / height;
+        if (!anchor) windows = {};
+        cascades(level, cam, float(width) / height, homogeneous, std::min(top, 5000.f), cascadeVP, splits,
+                 anchor ? windows.data() : nullptr, 1 + 1.f / width, 1 + 1.f / height);
         if (keepFar = far && !layered && farCovers(level, poses, cam, float(width) / height); keepFar)
             cascadeVP[2] = farDrawn->vp, farDrawn.reset(); // The next picture draws it again.
         Matrix view, proj, cameraVP;
         bx::mtxLookAt(view.m, vec(cam.eye), vec(cam.target), vec(cam.up));
+        travelling = anchor && tiles[0].tracked && std::memcmp(view.m, lastView.m, sizeof(view.m)) != 0;
+        lastView = view;
         lens(proj.m, cam, float(width) / height, homogeneous);
         bx::mtxMul(cameraVP.m, view.m, proj.m);
         gatherLights(level, cam);
@@ -3447,10 +3494,15 @@ struct Lighting::Data : Kept {
     bool wantsLayers(const Level& level) const {
         if (!level.shadows || current || plain || reuseSun || keepFar ||
             !canCopyDepth() ||
-            !tiles[0].tracked || std::memcmp(tiles[0].projection.m, cascadeVP[0].m, sizeof(cascadeVP[0].m)))
+            !tiles[0].tracked)
+            return false;
+        bool overlap = false;
+        for (int c = 0; c < 3; ++c)
+            overlap |= tiles[c].tracked && !std::memcmp(tiles[c].projection.m, cascadeVP[c].m, sizeof(cascadeVP[c].m));
+        if (!overlap)
             return false;
         if (std::ranges::any_of(ownCasters, [&](auto i) { return movingOwn(level, i); })) return true;
-        if (air.seconds && !cardJobs.empty()) return true;
+        if ((air.seconds || travelling || layered) && !cardJobs.empty()) return true;
         for (auto& groups : casters)
             for (auto& [look, copies] : groups)
                 if (!copies.empty() && (look.moving || (air.seconds && movingBatch(look, copies)))) return true;

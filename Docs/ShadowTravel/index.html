@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AQUA · Saint-Barthélemy GPU comparison</title>
+<style>
+*{box-sizing:border-box}body{margin:4vh auto;padding:0 3vw;max-width:1280px;background:#0d1619;color:#edf4ed;font:16px/1.55 system-ui}header,nav,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+small,a,strong{color:#a7e5c4}small{letter-spacing:.14em}h1{font-size:clamp(26px,4vw,48px);margin:6px 0;letter-spacing:-.04em}
+select,span{padding:7px 14px;background:#0d1619dc;border:1px solid #57756a;color:white;border-radius:6px;font:inherit}
+figure{margin:16px 0;position:relative;aspect-ratio:16/9;overflow:hidden;border-radius:10px}img,input,figure div{position:absolute;inset:0;width:100%;height:100%;margin:0}figure div{width:2px;left:50%;background:white}input{opacity:0;cursor:ew-resize}figure:focus-within{outline:2px solid #a7e5c4}span{position:absolute;top:3%;left:2%}span+span{left:auto;right:2%}
+table{min-width:620px;width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{text-align:right;border-bottom:1px solid #344945;padding:10px 0}th:first-child,td:first-child{text-align:left}p,footer{color:#bdd0c9}footer{margin-top:24px}
+</style>
+<header><div><small>AQUA &nbsp; / &nbsp; SAINT-BARTHÉLEMY &nbsp; / &nbsp; D3D11</small><h1>Moving camera shadows</h1></div>
+<select aria-label="Resolution"><option value="1920">1920 × 1080</option><option value="2560">2560 × 1440</option><option value="3840">3840 × 2160</option></select></header>
+<nav><strong>15 matched camera pairs · 7 streamed sectors</strong> <div>Drag the divider or use the arrow keys</div></nav>
+<figure><img alt="After"><img alt="Before"><div></div><span>Before</span><span>After</span><input aria-label="Before image width" type="range" min="0" max="100" value="50"></figure>
+<nav><a id="old">Open original</a>Sample 32 · Harbor tracking shot<a id="fresh">Open optimized</a></nav>
+<h2>Camera movement · before → after</h2><div style="overflow:auto"><table><thead><tr><th>Native size</th><th>GPU median ms</th><th>Saved</th><th>GPU p95 ms</th><th>Median draws</th><th>GPU samples</th></tr></thead><tbody><tr><td>1080p</td><td>19.20 → 18.03</td><td>6.1%</td><td>27.23 → 27.27</td><td>3321 → 2226</td><td>174 → 190</td></tr><tr><td>1440p</td><td>20.21 → 20.16</td><td>0.2%</td><td>25.71 → 25.69</td><td>3338 → 2203</td><td>208 → 204</td></tr><tr><td>4K</td><td>28.70 → 23.54</td><td>18.0%</td><td>30.89 → 25.75</td><td>3339 → 2148</td><td>240 → 240</td></tr></tbody></table></div><p>Same moving camera and scene. The renderer retains each fixed shadow layer while it covers the current view and its geometry still matches.</p><p>The 240-frame run had approximately one-third fewer draw calls at every size. The far static cascade appeared in 10 of 240 GPU samples at 4K, down from 240. The two runs disagree on the size of the GPU savings, especially at 4K. Treat the timings as observations of this camera route.</p><p>Across 15 readbacks, the largest mean channel error was 0.0117 out of 255. At most 0.0028% of pixels in any one frame changed by more than eight levels in at least one RGB channel. The frames are not bit-identical.</p><h2>Repeatability</h2><p>Earlier 150-frame run, A first. A compiler was active during baseline startup. Negative savings mean slower rendering.</p><div style="overflow:auto"><table><thead><tr><th>Native size</th><th>GPU median ms</th><th>Saved</th><th>GPU p95 ms</th><th>Median draws</th><th>GPU samples</th></tr></thead><tbody><tr><td>1080p</td><td>19.17 → 19.83</td><td>-3.5%</td><td>26.90 → 26.82</td><td>3318 → 2214</td><td>146 → 125</td></tr><tr><td>1440p</td><td>20.14 → 19.93</td><td>1.0%</td><td>27.24 → 25.45</td><td>3333 → 2193</td><td>127 → 130</td></tr><tr><td>4K</td><td>23.43 → 23.20</td><td>1.0%</td><td>24.69 → 24.74</td><td>3334 → 2138</td><td>150 → 149</td></tr></tbody></table></div><footer><a href="README.md">Method and variability</a><a href="frames.csv">GPU samples</a><a href="passes.txt">Pass timings</a><a href="pixels.txt">Pixel checks</a></footer>
+<script>
+const [after,before]=document.images, size=document.querySelector('select'),slider=document.querySelector('input');
+size.onchange=()=>{
+ document.querySelector('#old').href=before.src='A'+size.value+'.png';
+ document.querySelector('#fresh').href=after.src='B'+size.value+'.png';
+};
+slider.oninput=()=>{
+ before.style.clipPath='inset(0 '+(100-slider.value)+'% 0 0)';
+ document.querySelector('figure div').style.left=slider.value+'%';
+};
+size.onchange();slider.oninput();
+</script></html>
+
