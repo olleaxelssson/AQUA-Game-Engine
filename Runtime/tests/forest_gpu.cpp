@@ -1,6 +1,7 @@
 // ForestGpuBench d3d12 old/shaders Runtime/shaders output frames ABBA [profile|plain] [Saint-Barthelemy.level]
 #include "window.hpp"
 #include <engine/math.hpp>
+#include <engine/flat.hpp>
 #include <engine/world.hpp>
 #include <engine/bounce.hpp>
 #include <thread>
@@ -18,6 +19,23 @@ int main(int argc, char** argv) {
     const std::string route=argc>9?argv[9]:"moving";
     const fs::path out=argv[4];
     fs::create_directories(out);
+    if (route == "land" && island) {
+        auto level=Level::load(argv[8]);
+        size_t tiles=0,plants=0;
+        auto count=[&](const Level& part) {
+            for(auto& o:part.objects) if(o.terrain && o.visible) {
+                ++tiles;
+                plants+=o.terrain->plants.size();
+            }
+        };
+        count(level);
+        print("parent tiles and plants",tiles,plants);
+        tiles=plants=0;
+        for(auto& o:level.objects)
+            if(auto* region=findComponent(o,"Region");region && !region->file.empty()) count(Level::load(region->file));
+        print("region tiles and plants",tiles,plants);
+        return 0;
+    }
     if (route == "bake" && island) {
         auto level = Level::load(argv[8]);
         auto start = std::chrono::steady_clock::now();

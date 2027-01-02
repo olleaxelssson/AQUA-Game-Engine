@@ -34,6 +34,25 @@ struct Hit {
     float distance = INFINITY;
     const Triangle* of = nullptr;
 };
+struct GroundWindow {
+    std::array<float,2> low, high;
+    int x0,x1,z0,z1;
+};
+static GroundWindow groundWindow(const Room& room,const Terrain& t,const Matrix& pose) {
+    float low[2]{-INFINITY, -INFINITY}, high[2]{INFINITY, INFINITY}; // The land around the room, in local meters.
+    if (const float a = pose.m[0], b = pose.m[8], c = pose.m[2], d = pose.m[10], det = a * d - b * c; std::abs(det) > 1e-6f && std::abs(pose.m[4]) + std::abs(pose.m[6]) < 1e-4f) {
+        low[0] = low[1] = INFINITY, high[0] = high[1] = -INFINITY;
+        for (int k = 0; k < 4; k++) {
+            const float x = (k & 1 ? room.high.x + 100 : room.low.x - 100) - pose.m[12], z = (k & 2 ? room.high.z + 100 : room.low.z - 100) - pose.m[14];
+            const float at[]{(d * x - b * z) / det, (a * z - c * x) / det};
+            for (int n = 0; n < 2; n++)
+                low[n] = std::min(low[n], at[n]), high[n] = std::max(high[n], at[n]);
+        }
+    }
+    auto cell = [&](float v, float edge) { return int(std::clamp((v / t.size + .5f) * float(t.cells) + edge, 0.f, float(t.cells))); };
+    const int x0 = cell(low[0], -1), x1 = cell(high[0], 1), z0 = cell(low[1], -1), z1 = cell(high[1], 1);
+    return {{low[0],low[1]},{high[0],high[1]},x0,x1,z0,z1};
+}
 struct Scenery {
     struct Node {
         Vec3 low, high;
@@ -79,7 +98,19 @@ struct Scenery {
             Color base = o.material.color * (1 - o.material.metallic);
             try {
                 if (o.terrain) {
-                    ground = o.terrain->coarse(256).mesh();
+                    if (room.bake && i >= room.object) {
+                        // Only the cells around the receiver can block local rays.
+                        auto window = groundWindow(room,*o.terrain,pose);
+                        if (window.x1<=window.x0 || window.z1<=window.z0) continue;
+                        const Terrain* land=o.terrain.get();
+                        std::optional<Terrain> reduced;
+                        if ((window.x1-window.x0)*(window.z1-window.z0)>65536) {
+                            reduced=land->coarse(256);
+                            land=&*reduced;
+                            window=groundWindow(room,*land,pose);
+                        }
+                        ground=land->mesh(window.x0,window.z0,window.x1-window.x0,window.z1-window.z0);
+                    } else ground = o.terrain->coarse(256).mesh();
                     base = o.terrain->layers[0].color * mean(o.terrain->layers[0].texture); // shortcut: one color for the whole field.
                 } else if (path)
                     ground = pathMesh(level, poses, i), base = base * mean(o.material.texture);
@@ -420,18 +451,7 @@ static uint64_t groundState(const Room& room, const Terrain& t, const Matrix& po
     add(t.size, t.cells, t.layers[0].color.r, t.layers[0].color.g, t.layers[0].color.b);
     for (char c : t.layers[0].texture)
         add(int(c));
-    float low[2]{-INFINITY, -INFINITY}, high[2]{INFINITY, INFINITY}; // The land around the room, in local meters.
-    if (const float a = pose.m[0], b = pose.m[8], c = pose.m[2], d = pose.m[10], det = a * d - b * c; std::abs(det) > 1e-6f && std::abs(pose.m[4]) + std::abs(pose.m[6]) < 1e-4f) {
-        low[0] = low[1] = INFINITY, high[0] = high[1] = -INFINITY;
-        for (int k = 0; k < 4; k++) {
-            const float x = (k & 1 ? room.high.x + 100 : room.low.x - 100) - pose.m[12], z = (k & 2 ? room.high.z + 100 : room.low.z - 100) - pose.m[14];
-            const float at[]{(d * x - b * z) / det, (a * z - c * x) / det};
-            for (int n = 0; n < 2; n++)
-                low[n] = std::min(low[n], at[n]), high[n] = std::max(high[n], at[n]);
-        }
-    }
-    auto cell = [&](float v, float edge) { return int(std::clamp((v / t.size + .5f) * float(t.cells) + edge, 0.f, float(t.cells))); };
-    const int x0 = cell(low[0], -1), x1 = cell(high[0], 1), z0 = cell(low[1], -1), z1 = cell(high[1], 1);
+    auto [low, high, x0, x1, z0, z1] = groundWindow(room,t,pose);
     for (int z = z0; z <= z1; z++)
         for (int x = x0; x <= x1; x++) {
             const size_t i = size_t(z) * size_t(t.cells + 1) + size_t(x);
@@ -930,7 +950,39 @@ struct BorderGeometry {
     Vec3 low, high;
     size_t sector;
 };
+struct BorderLand {
+    Object ground;
+    Matrix pose;
+    size_t sector;
+    // Keep only the plant prototypes. Their flattened poses retain the authored
+    // rotations and offsets. Hidden templates never become separate casters.
+    std::vector<std::pair<Object,Matrix>> parts;
+    std::vector<int> roots;
+    void append(Level& level,std::vector<Matrix>& poses,const Room& room,Vec3 offset) const {
+        Matrix local=pose;
+        for(int k=0;k<3;++k) local.m[12+k]-=(&offset.x)[k];
+        const auto w=groundWindow(room,*ground.terrain,local);
+        if(w.x1<=w.x0 || w.z1<=w.z0) return;
+        Object tile=ground;
+        if(!roots.empty()) {
+            auto land=std::make_shared<Terrain>(*ground.terrain);
+            const int start=int(level.objects.size());
+            for(size_t k=0;k<roots.size();++k)
+                land->kinds[k].object=roots[k]<0 ? -1 : start+roots[k];
+            for(auto& [part,transform]:parts) {
+                Object copy=part;
+                if(copy.parent>=0) copy.parent+=start;
+                level.objects.push_back(std::move(copy));
+                poses.push_back(transform);
+            }
+            tile.terrain=std::move(land);
+        }
+        level.objects.push_back(std::move(tile));
+        poses.push_back(local);
+    }
+};
 struct Borders {
+    std::vector<BorderLand> lands;
     std::vector<BorderGeometry> objects;
     std::vector<std::pair<size_t,Light>> lamps;
     std::map<std::string,Bounds> boxes;
@@ -940,7 +992,37 @@ struct Borders {
         for (size_t i=0;i<part.objects.size();++i) {
             const auto& o=part.objects[i];
             visible.push_back(o.visible && (o.parent<0 || visible[size_t(o.parent)]));
-            if (!visible.back() || !stands(o) || o.terrain || followsPath(o) || isHole(part,i)) continue;
+            if (!visible.back()) continue;
+            if (o.terrain) {
+                BorderLand land{};
+                land.ground=o;
+                land.ground.parent=-1;
+                land.pose=poses[i];
+                land.sector=index;
+                for(int k=0;k<3;++k) land.pose.m[12+k]+=(&offset.x)[k];
+                if (!o.terrain->plants.empty()) for(auto& kind:o.terrain->kinds) {
+                    const int root=kind.object;
+                    if(root<0 || size_t(root)>=poses.size()) {land.roots.push_back(-1);continue;}
+                    const int base=int(land.parts.size());
+                    land.roots.push_back(base);
+                    std::vector<bool> inside(poses.size());
+                    for(size_t j=size_t(root);j<poses.size();++j) {
+                        const auto& src=part.objects[j];
+                        inside[j]=int(j)==root || (src.parent>=root && inside[size_t(src.parent)]);
+                        if(!inside[j]) continue;
+                        Object model;
+                        model.visible=false;
+                        model.parent=int(j)==root ? -1 : base;
+                        if(!src.terrain) model.model=src.model;
+                        model.material=src.material;
+                        model.cast=src.cast;
+                        land.parts.emplace_back(std::move(model),poses[j]);
+                    }
+                }
+                lands.push_back(std::move(land));
+                continue;
+            }
+            if (index==SIZE_MAX || !stands(o) || followsPath(o) || isHole(part,i)) continue;
             auto [it,fresh]=boxes.try_emplace(o.model);
             if (fresh) {
                 auto mesh=readModel(o.model);
@@ -959,6 +1041,7 @@ struct Borders {
             proxy.material=o.material;
             objects.push_back({std::move(proxy),pose,at-extent,at+extent,index});
         }
+        if(index==SIZE_MAX) return;
         for (auto lamp:part.lights) if (lamp.type!=Light::Type::Directional && lamp.intensity>0) {
             lamp.position+=offset;
             lamps.emplace_back(index,lamp);
@@ -1018,6 +1101,8 @@ static Object bakeVolume(const Level& level,const std::string& path,const Border
                    b.x>=low.x-reach && b.y>=low.y-reach && b.z>=low.z-reach;
         };
         // Include transport geometry without enlarging this sector's UV bounds.
+        for(const auto& land:edges->lands)
+            if(land.sector!=sector) land.append(joined,transforms,room,offset);
         for (const auto& neighbor:edges->objects)
             if (neighbor.sector!=sector && touches(neighbor.low,neighbor.high,16.f)) {
                 auto pose=neighbor.pose;
@@ -1088,6 +1173,7 @@ std::vector<Object> bakeWorldLighting(const Level& level, const std::string& pat
     auto base = std::filesystem::path(path);
     base.replace_extension();
     Borders edges;
+    edges.collect(level,{},SIZE_MAX);
     for (size_t i=0;i<level.objects.size();++i) {
         auto* region=findComponent(level.objects[i],"Region");
         if (!region || region->file.empty()) continue;

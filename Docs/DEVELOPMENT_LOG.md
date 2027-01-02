@@ -3,6 +3,12 @@
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
 <!-- engines -->
+## 2027-01-02 (226) - Terrain and plant lighting across sectors
+
+- Committed packed charts as f8d7dbd first. Sector bakes now gather parent and sibling terrain patches and plant instances. Ground bounce uses the first layer. Neighbor paths remain excluded.
+- [Saint Barth report](SectorLand/README.md) and [frame viewer](SectorLand/index.html). The copied island has 23 visible parent tiles and 1,304,450 authored plants. Full bake took 164.11 s including overlap with other test work. Total storage stayed at 181,819,168 bytes. Pooled median D3D12 GPU times rose 0.107, 0.050 and 0.090 ms at 1080p, 1440p and 4K.
+- D3D12 tests passed including translated terrain, canopy and disabled shadow controls. Studio small-project bake, reopen and export passed. The full island used the benchmark harness.
+
 ## 2027-01-02 (225) - Packed surface UVs and cross-sector lighting
 
 - Committed sector lighting as ee743d1 first. Bake Lighting now packs planar charts, samples irradiance at triangle positions and gathers nearby static meshes and local lights from adjoining sectors. Legacy probe and projected map files remain readable.

@@ -1533,6 +1533,43 @@ void Tests::bounces() {
         };
         const double dark=energy(0), lit=energy(10);
         CHECK(lit>dark+1);
+        // A terrain in a translated neighboring file with a hidden,
+        // multi-part plant. Plant indices are local to the source file.
+        wall.objects.clear();
+        Object root;
+        root.model.clear();
+        root.visible=false;
+        auto crown=stage.objects[0];
+        crown.parent=0;
+        crown.transform.position={0,4,0};
+        crown.transform.scale={6,1,6};
+        crown.material.color=0x101010;
+        auto land=std::make_shared<Terrain>(32,16.f);
+        land->kinds.push_back({.object=0});
+        Object tile;
+        tile.model="@terrain";
+        tile.transform.position.y=-1.5f;
+        tile.terrain=land;
+        wall.objects={root,crown,tile};
+        auto amount=[&] {
+            wall.save(b);
+            auto volumes=bakeWorldLighting(world,path);
+            auto light=readSceneLight(volumes.at(0).components.at(0).file);
+            double sum=0;
+            for(size_t t=128*64*4;t<light.atlas.size();t+=4) sum+=light.atlas[t];
+            for(auto& o:volumes) fs::remove(o.components.at(0).file);
+            return sum;
+        };
+        world.objects[1].transform.position.z=200;
+        const double clear=amount();
+        world.objects[1].transform.position.z=2;
+        const double bare=amount();
+        land->plants.push_back({0,-2,0,1,0});
+        const double canopy=amount();
+        print("neighbor absent, ground, canopy",clear,bare,canopy);
+        CHECK(std::abs(clear-bare)>1 && canopy<bare-1);
+        wall.objects[1].cast=false;
+        CHECK(std::abs(amount()-bare)<.01);
         fs::remove(a);
         fs::remove(b);
 
