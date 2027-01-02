@@ -1491,10 +1491,10 @@ void Tests::bounces() {
         auto grid = readSceneLight(loaded.objects.back().components.at(0).file);
         CHECK(grid.size[0] == 8 && grid.size[1] == 7 && grid.size[2] == 8);
         CHECK(grid.points.size() == 8*7*8*12);
-        CHECK(grid.atlas.size() == 6*128*128*4);
+        CHECK(grid.atlas.size() == 9*128*64*4);
         size_t covered = 0;
-        for (size_t t = 3; t < grid.atlas.size(); t += 4)
-            covered += grid.atlas[t] >= 0 && grid.atlas[t] <= 1;
+        for (size_t t = 128*64*4+3; t < grid.atlas.size(); t += 4)
+            covered += grid.atlas[t] >= 1 && grid.atlas[t] <= 512;
         CHECK(covered > 1000 && covered < grid.atlas.size()/4);
         // Saint Barth spans seven 2048 m terrain tiles plus the probe margin.
         auto& volume = loaded.objects.back();
@@ -1507,6 +1507,35 @@ void Tests::bounces() {
         CHECK(throws<std::runtime_error>([&]{readSceneLight(path);}));
         fs::remove(path);
         fs::remove(folder / "test.level");
+        // A translated sector's emissive wall lights the other sector's floor.
+        Level world, floor, wall;
+        floor.objects={stage.objects[0]};
+        wall.objects={stage.objects[2]};
+        wall.objects[0].transform.position.z=0;
+        world.objects.resize(2);
+        auto a=folder/"floor.level", b=folder/"wall.level";
+        floor.save(a);
+        world.objects[0].components={{"Region"}};
+        world.objects[1].components={{"Region"}};
+        world.objects[0].components[0].file=a.string();
+        world.objects[1].components[0].file=b.string();
+        world.objects[1].transform.position.z=2;
+        auto energy=[&](float red){
+            wall.objects[0].material.emissive={red,0,0};
+            wall.save(b);
+            auto volumes=bakeWorldLighting(world,path);
+            CHECK(volumes.size()>=2);
+            auto light=readSceneLight(volumes.at(0).components.at(0).file);
+            double result=0;
+            for(size_t t=128*64*4;t<light.atlas.size();t+=4) result+=light.atlas[t];
+            for(auto& o:volumes) fs::remove(o.components.at(0).file);
+            return result;
+        };
+        const double dark=energy(0), lit=energy(10);
+        CHECK(lit>dark+1);
+        fs::remove(a);
+        fs::remove(b);
+
     }
     put({0, 1.5f, 0}, {4, 3, 4}, 0xffffff).components = {{"RoomLight"}};
     auto lit = [&] { // Until the light in the room has changed.

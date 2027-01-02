@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gustavia • baked indirect lighting</title>
+<style>
+body{background:#101820;color:#f1ece2;margin:3vw auto;width:min(94vw,1600px);font:16px/1.5 system-ui}
+h1{font-size:clamp(24px,3vw,44px);margin:0}header,footer{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+p{color:#c1ced4}select{font:inherit;background:#20313b;color:white;padding:8px 16px;border:1px solid #6b8286;border-radius:6px}
+figure{margin:1em 0;position:relative;aspect-ratio:16/9}img{position:absolute;width:100%;height:auto}#old{clip-path:inset(0 50% 0 0)}
+b{position:absolute;top:3%;background:#10232be6;padding:6px 12px;border-radius:3px}#bar{position:absolute;inset:0 auto 0 50%;background:white;width:2px;box-shadow:0 0 4px #000}
+input{width:100%;accent-color:#5ac9bc}a{color:#82d8c8}
+</style>
+<header><h1>Gustavia waterfront</h1><select id="res" aria-label="Resolution"><option value="1920">1080p</option><option value="2560">1440p</option><option value="3840">4K</option></select></header>
+<p>Saint Barth • AQUA • Direct3D 12 • Moving camera, frame 32</p>
+<figure><img id="fresh" alt="Packed UV charts and neighbor lighting"><img id="old" alt="Projected sector maps"><div id="bar"></div><b style="left:2%">Before • projected</b><b style="right:2%">After • packed UV</b></figure>
+<input id="split" type="range" min="0" max="100" value="50" aria-label="Comparison divider">
+<footer><a id="openOld">Open original frame</a><a id="openNew">Open new frame</a></footer>
+<p>Move the divider to compare the shaded walls, steps and road. Both captures retain the automatic local lighting volume. Open each frame for full resolution.</p>
+<script>
+const e=id=>document.getElementById(id);
+function load(){const w=e('res').value;e('old').src=e('openOld').href='A'+w+'.png';e('fresh').src=e('openNew').href='B'+w+'.png'}
+e('res').onchange=load;load();
+e('split').oninput=function(){e('old').style.clipPath='inset(0 '+(100-this.value)+'% 0 0)';e('bar').style.left=this.value+'%'}
+</script></html>

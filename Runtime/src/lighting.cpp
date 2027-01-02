@@ -545,7 +545,7 @@ struct Lighting::Data : Kept {
             slice += nz;
             if (pages) {
                 mappedRooms = true;
-                roomGrid[k][3] = float(slice);
+                roomGrid[k][3] = pages == 9 ? -float(slice) : float(slice); // Negative selects packed UV charts.
                 for (size_t t = 0; t < light.atlas.size(); ++t)
                     texels[slice*w*h*4 + t] = bx::halfFromFloat(light.atlas[t]);
                 slice += pages;

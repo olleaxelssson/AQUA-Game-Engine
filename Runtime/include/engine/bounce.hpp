@@ -26,9 +26,9 @@ struct RoomLight {
     // For each point: how far a wall is on the way to the next one, in parts of that way. To less x, y and z, and to more. 1: none.
     std::vector<float> walls;
     std::vector<float> sees; // For each point: 1 when it sees the middle, so that the mirror is right there. Of naturalRoom: 1 when walls make a corner near it.
-    // Six orthographic charts, two depth extremes for each axis.
+    // Legacy AQUAGI02 projection dimensions.
     static constexpr int side = 128, charts = 6;
-    std::vector<float> atlas; // RGB irradiance and normalized receiver depth.
+    std::vector<float> atlas; // AQUAGI03 stores one metadata page then 256² RGB + chart ID.
     std::vector<float> mirror; // rgb, seen from the middle, with the directions of Environment. Empty: none.
 };
 struct PlantShape { // The surface of a model that plants show, in up to 10 parts along its longest side.

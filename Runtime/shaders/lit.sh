@@ -366,18 +366,60 @@ vec3 irradiance(vec3 n){
     return u_sh[0].rgb+u_sh[1].rgb*n.y+u_sh[2].rgb*n.z+u_sh[3].rgb*n.x+u_sh[4].rgb*(n.x*n.y)+u_sh[5].rgb*(n.y*n.z)
           +u_sh[6].rgb*(3.0*n.z*n.z-1.0)+u_sh[7].rgb*(n.x*n.z)+u_sh[8].rgb*(n.x*n.x-n.y*n.y);
 }
-// Baked diffuse irradiance. Six planar charts are stored as pairs of
-// 128 x 64 pages after the directional grid. Reject taps on another layer.
+// Negative page offsets select packed UV charts. Positive offsets keep legacy projections.
 vec3 lightmapAt(vec3 world,vec3 n,vec3 fallback){
     for(int i=0;i<5;i++){
         if(float(i)>=u_rooms.x) break;
         float start=u_roomGrid[i].w;
-        if(start<0.5) continue;
+        if(abs(start)<0.5) continue;
         vec3 span=u_roomHigh[i].xyz-u_roomLow[i].xyz;
         vec3 p=(world-u_roomLow[i].xyz)/span;
         if(any(lessThan(p,vec3_splat(0.0)))||any(greaterThan(p,vec3_splat(1.0)))) continue;
         vec3 a=abs(n);
         int axis=a.x>a.y&&a.x>a.z?0:a.y>a.z?1:2;
+        if(start<0.0){
+            int base=int(-start);
+            ivec3 cell=ivec3(clamp(floor(p*vec3(16,8,16)),vec3_splat(0.0),vec3(15,7,15)));
+            int offset=axis*2048+cell.z*128+cell.y*16+cell.x;
+            vec4 ids=texelFetch(s_rooms,ivec3(offset%128,offset/128,base),0);
+            vec3 rel=world-(u_roomLow[i].xyz+u_roomHigh[i].xyz)*0.5;
+            vec2 uv=axis==0?rel.yz:axis==1?rel.zx:rel.xy;
+            float best=0.12;
+            int chart=0;
+            vec2 coord=vec2_splat(0.0);
+            for(int j=0;j<4;j++){
+                int id=int(ids[j]);
+                if(id<=0||id>512) break;
+                int rec=6144+4*(id-1);
+                ivec3 addr=ivec3(rec%128,rec/128,base);
+                vec4 plane=texelFetch(s_rooms,addr,0);
+                float dist=abs(dot(plane.xyz,rel)-plane.w);
+                if(dist>=best||dot(plane.xyz,n)<0.55) continue;
+                vec4 bounds=texelFetch(s_rooms,addr+ivec3(1,0,0),0);
+                vec2 localUV=(uv-bounds.xy)/max(bounds.zw,vec2_splat(0.001));
+                if(any(lessThan(localUV,vec2_splat(0.0)))||any(greaterThan(localUV,vec2_splat(1.0)))) continue;
+                vec4 rect=texelFetch(s_rooms,addr+ivec3(2,0,0),0);
+                coord=rect.xy+localUV*rect.zw-0.5;
+                best=dist;
+                chart=id;
+            }
+            if(chart==0) continue;
+            vec2 origin=floor(coord);
+            vec3 sum=vec3_splat(0.0);
+            float total=0.0;
+            for(int j=0;j<4;j++){
+                vec2 k=vec2(float(j%2),float(j/2));
+                ivec2 xy=ivec2(clamp(origin+k,vec2_splat(0.0),vec2_splat(255.0)));
+                int idx=xy.y*256+xy.x;
+                vec4 tap=texelFetch(s_rooms,ivec3(idx%128,(idx/128)%64,base+1+idx/8192),0);
+                vec2 w=mix(1.0-(coord-origin),coord-origin,k);
+                float wt=tap.w==float(chart)?w.x*w.y:0.0;
+                sum+=tap.rgb*wt;
+                total+=wt;
+            }
+            if(total>0.01) return mix(fallback,sum/total,0.78*smoothstep(0.0,0.8,total));
+            continue;
+        }
         int face=axis*2+(n[axis]>0.0?1:0);
         vec2 st=(axis==0?p.yz:axis==1?p.zx:p.xy)*128.0-0.5;
         vec2 lo=floor(st),f=st-lo;

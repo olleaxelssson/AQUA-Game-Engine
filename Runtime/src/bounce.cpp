@@ -25,6 +25,7 @@ bool stands(const Object& o) { // A thing that moves by physics or bones does no
 struct Triangle {
     Vec3 a, ab, ac, normal;
     uint32_t look;
+    bool receiver;
 };
 struct Look {
     Color base{0, 0, 0}, glow{0, 0, 0};
@@ -141,7 +142,7 @@ struct Scenery {
                 const Vec3 own = v[0].normal + v[1].normal + v[2].normal;
                 if (dot(through(own, pose) - through({}, pose), normal) < 0)
                     normal = -normal;
-                triangles.push_back({a, b - a, c - a, normal, uint32_t(looks.size() - 1)});
+                triangles.push_back({a, b - a, c - a, normal, uint32_t(looks.size() - 1), i < room.object});
             }
         }
         if (!triangles.empty())
@@ -757,26 +758,105 @@ RoomLight lightRoom(const Room& room, const Level& level, std::span<const Matrix
         if (maxError <= brightest / 256)
             break;
     }
-    // Orthographic texel charts share the room transform, so repeated material
-    // UVs and instanced meshes never alias each other's irradiance. Each ray
-    // records the actual receiver depth. Hidden layers fall back to probes.
-    if (room.bake && std::max({size.x,size.y,size.z}) <= 512) {
-        constexpr int side = RoomLight::side;
-        constexpr size_t pixels = side*side*RoomLight::charts;
-        out.atlas.assign(pixels*4, 0.f);
+    // One planar UV island per material surface and quantized plane. The
+    // affine unwrap is shared by the CPU rasterizer and the pixel shader.
+    // The base mesh and its repeating texture coordinates stay untouched.
+    if (room.bake && std::max({size.x,size.y,size.z}) <= 2048) {
+        struct Chart {
+            Vec3 n{}, low{1e20f,1e20f,1e20f}, high{-1e20f,-1e20f,-1e20f};
+            int axis{};
+            float area{};
+            std::vector<const Triangle*> faces;
+        };
+        std::map<std::array<int,5>,Chart> groups;
+        for (auto& tri : scene.triangles) {
+            if (!tri.receiver) continue;
+            const auto n = tri.normal;
+            const float area = .5f*length(cross(tri.ab,tri.ac));
+            if (area < .005f) continue;
+            auto& g = groups[{int(tri.look),int(std::round(n.x*100)),int(std::round(n.y*100)),
+                              int(std::round(n.z*100)),int(std::round(dot(n,tri.a-middle)*50))}];
+            g.n=n;
+            g.area+=area;
+            g.faces.push_back(&tri);
+            for (auto p : {tri.a,tri.a+tri.ab,tri.a+tri.ac})
+                for (int k=0;k<3;k++) {
+                    (&g.low.x)[k]=std::min((&g.low.x)[k],(&p.x)[k]);
+                    (&g.high.x)[k]=std::max((&g.high.x)[k],(&p.x)[k]);
+                }
+        }
+        std::vector<Chart*> sorted;
+        float area=0;
+        for (auto& [key,g] : groups) {
+            if (g.area < .06f) continue;
+            sorted.push_back(&g);
+            for (int k=1;k<3;k++)
+                if (std::abs((&g.n.x)[k])>std::abs((&g.n.x)[g.axis])) g.axis=k;
+        }
+        std::stable_sort(sorted.begin(),sorted.end(),[](auto* a,auto* b){return a->area>b->area;});
+        if (sorted.size()>512) sorted.resize(512);
+        for (auto* g : sorted) area+=g->area;
+        constexpr int width=256, page=128*64;
+        constexpr size_t pixels=width*width;
+        out.atlas.assign((page+pixels)*4,0.f);
+        struct Texel { Vec3 point,normal; };
+        std::vector<Texel> receivers(pixels);
+        const float density=std::sqrt(32000.f/std::max(area,1.f));
+        // Skyline pack with a one-texel guard. Chart IDs reject adjacent islands.
+        std::array<int,width> skyline{};
+        int id=0;
+        for (auto* g : sorted) {
+            const int axis=g->axis,u=(axis+1)%3,v=(axis+2)%3;
+            const Vec3 delta=g->high-g->low;
+            const float du=(&delta.x)[u],dv=(&delta.x)[v];
+            if (du<.01f || dv<.01f) continue;
+            const int w=std::clamp(int(std::ceil(du*density)),2,120);
+            const int h=std::clamp(int(std::ceil(dv*density)),2,120);
+            int x=0,y=width;
+            for (int left=0;left+w+2<=width;left++) {
+                int top=*std::max_element(skyline.begin()+left,skyline.begin()+left+w+2);
+                if (top<y) x=left,y=top;
+                if (!y) break;
+            }
+            if (y+h+2>width) continue;
+            std::fill_n(skyline.begin()+x,w+2,y+h+2);
+            ++x; ++y; ++id;
+            float* record=&out.atlas[4*(6144+4*(id-1))];
+            const Vec3 origin=g->low-middle;
+            const float data[]{g->n.x,g->n.y,g->n.z,dot(g->n,g->faces.front()->a-middle),
+                (&origin.x)[u],(&origin.x)[v],du,dv,float(x),float(y),float(w),float(h)};
+            std::copy_n(data,12,record);
+            // 16 x 8 x 16 cells for each major axis. The first four
+            // overlapping charts are the largest receivers in that cell.
+            auto cell=[&](Vec3 p,int k,int count) {
+                return std::clamp(int(((&p.x)[k]-(&room.low.x)[k])*count/(&size.x)[k]),0,count-1);
+            };
+            Vec3 pad{.12f,.12f,.12f},lo=g->low-pad,hi=g->high+pad;
+            for (int z=cell(lo,2,16);z<=cell(hi,2,16);++z)
+                for (int b=cell(lo,1,8);b<=cell(hi,1,8);++b)
+                    for (int a=cell(lo,0,16);a<=cell(hi,0,16);++a) {
+                        auto* ids=&out.atlas[4*(axis*2048+z*128+b*16+a)];
+                        for (int k=0;k<4;k++) if (!ids[k]) {ids[k]=float(id);break;}
+                    }
+            for (auto* tri : g->faces) {
+                const Vec3 start=tri->a-g->low;
+                const float ax=(&start.x)[u],ay=(&start.x)[v],bx=(&tri->ab.x)[u],by=(&tri->ab.x)[v],
+                            cx=(&tri->ac.x)[u],cy=(&tri->ac.x)[v],det=bx*cy-cx*by;
+                if (std::abs(det)<1e-8f) continue;
+                for (int j=0;j<h;++j) for (int i=0;i<w;++i) {
+                    const float px=(i+.5f)*du/w-ax,py=(j+.5f)*dv/h-ay;
+                    const float b=(px*cy-py*cx)/det,c=(py*bx-px*by)/det;
+                    if (b<0 || c<0 || b+c>1) continue;
+                    size_t t=size_t(y+j)*width+x+i;
+                    receivers[t]={tri->a+tri->ab*b+tri->ac*c,tri->normal};
+                    out.atlas[(page+t)*4+3]=float(id);
+                }
+            }
+        }
         inParts(pixels, [&](size_t begin, size_t end) {
             for (size_t t = begin; t < end; ++t) {
-                const int face = int(t / (side*side)), axis = face / 2;
-                const int u = (axis+1)%3, v = (axis+2)%3;
-                Vec3 origin = room.low, ray{};
-                (&origin.x)[u] += (float(t%side)+.5f)*(&size.x)[u]/side;
-                (&origin.x)[v] += (float(t/side%side)+.5f)*(&size.x)[v]/side;
-                if (face%2) (&origin.x)[axis] += (&size.x)[axis];
-                (&ray.x)[axis] = face%2 ? -1.f : 1.f;
-                const auto hit = scene.cast(origin,ray);
-                out.atlas[t*4+3] = -1.f;
-                if (!hit.of || dot(hit.of->normal,ray) > -.54f) continue;
-                Vec3 n = hit.of->normal, p = origin + ray*hit.distance;
+                if (!out.atlas[(page+t)*4+3]) continue;
+                auto [p,n]=receivers[t];
                 const Vec3 tangent = unit(cross(n,std::abs(n.y)<.9f ? Vec3{0,1,0}:Vec3{1,0,0}));
                 const Vec3 bitangent = cross(n,tangent);
                 Color incident{0,0,0};
@@ -792,8 +872,8 @@ RoomLight lightRoom(const Room& room, const Level& level, std::span<const Matrix
                 // Cosine-weighted gather of sky, emissive and multi-bounce radiance.
                 auto irradiance = incident*(pi/samples*.8f) + around(out.points,p,n,1.f)*.2f;
                 for (int c=0;c<3;c++)
-                    out.atlas[t*4+c] = std::clamp((&irradiance.r)[c],0.f,60000.f);
-                out.atlas[t*4+3] = ((&p.x)[axis]-(&room.low.x)[axis])/(&size.x)[axis];
+                    out.atlas[(page+t)*4+c] = std::clamp((&irradiance.r)[c],0.f,60000.f);
+
             }
         });
     }
@@ -844,7 +924,50 @@ RoomLight lightRoom(const Room& room, const Level& level, std::span<const Matrix
             v = std::isfinite(v) ? std::clamp(v * room.strength, -60000.f, 60000.f) : 0;
     return out;
 }
-Object bakeSceneLight(const Level& level, const std::string& path) {
+struct BorderGeometry {
+    Object object;
+    Matrix pose;
+    Vec3 low, high;
+    size_t sector;
+};
+struct Borders {
+    std::vector<BorderGeometry> objects;
+    std::vector<std::pair<size_t,Light>> lamps;
+    std::map<std::string,Bounds> boxes;
+    void collect(const Level& part, Vec3 offset, size_t index) {
+        auto poses=part.matrices();
+        std::vector<bool> visible;
+        for (size_t i=0;i<part.objects.size();++i) {
+            const auto& o=part.objects[i];
+            visible.push_back(o.visible && (o.parent<0 || visible[size_t(o.parent)]));
+            if (!visible.back() || !stands(o) || o.terrain || followsPath(o) || isHole(part,i)) continue;
+            auto [it,fresh]=boxes.try_emplace(o.model);
+            if (fresh) {
+                auto mesh=readModel(o.model);
+                if (mesh.empty()) {boxes.erase(it);continue;}
+                it->second=boundsOf(mesh);
+            }
+            auto pose=poses[i];
+            for (int k=0;k<3;++k) pose.m[12+k]+=(&offset.x)[k];
+            const auto& box=it->second;
+            auto at=through({box.center[0],box.center[1],box.center[2]},pose);
+            Vec3 extent{};
+            for (int k=0;k<3;++k) for (int j=0;j<3;++j)
+                (&extent.x)[k]+=std::abs(pose.m[4*j+k])*box.extent[j];
+            Object proxy;
+            proxy.model=o.model;
+            proxy.material=o.material;
+            objects.push_back({std::move(proxy),pose,at-extent,at+extent,index});
+        }
+        for (auto lamp:part.lights) if (lamp.type!=Light::Type::Directional && lamp.intensity>0) {
+            lamp.position+=offset;
+            lamps.emplace_back(index,lamp);
+        }
+    }
+};
+static Object bakeVolume(const Level& level,const std::string& path,const Borders* edges=nullptr,
+                         size_t sector=SIZE_MAX,Vec3 offset={}) {
+
     if (level.plane != Plane::None) throw std::runtime_error("Bake Lighting needs a 3D scene");
     const auto poses = level.matrices();
     RoomFiles files;
@@ -884,9 +1007,35 @@ Object bakeSceneLight(const Level& level, const std::string& path) {
     const Vec3 half = volume.transform.scale * .5f;
     Room room{level.objects.size(),volume.transform.position-half,volume.transform.position+half,spacing,false,1,false,true};
     auto sky = buildEnvironment(level.environment,level.zenith,level.horizon,level.ground,level.turn);
-    auto grid = lightRoom(room,level,poses,level.lights,sky,files);
+    Level joined;
+    std::vector<Matrix> transforms;
+    if (edges) {
+        joined=level;
+        transforms=poses;
+        Vec3 low=room.low+offset,high=room.high+offset;
+        auto touches=[&](Vec3 a,Vec3 b,float reach) {
+            return a.x<=high.x+reach && a.y<=high.y+reach && a.z<=high.z+reach &&
+                   b.x>=low.x-reach && b.y>=low.y-reach && b.z>=low.z-reach;
+        };
+        // Include transport geometry without enlarging this sector's UV bounds.
+        for (const auto& neighbor:edges->objects)
+            if (neighbor.sector!=sector && touches(neighbor.low,neighbor.high,16.f)) {
+                auto pose=neighbor.pose;
+                for (int k=0;k<3;++k) pose.m[12+k]-=(&offset.x)[k];
+                transforms.push_back(pose);
+                joined.objects.push_back(neighbor.object);
+            }
+        for (auto [from,light]:edges->lamps)
+            if (from!=sector && touches(light.position,light.position,light.range>0?light.range:50.f)) {
+                light.position=light.position-offset;
+                joined.lights.push_back(light);
+            }
+    }
+    const auto& source=edges?joined:level;
+    auto grid = lightRoom(room,source,edges?transforms:poses,source.lights,sky,files);
+
     ToBytes out;
-    out.bytes = grid.atlas.empty() ? "AQUAGI01" : "AQUAGI02";
+    out.bytes = grid.atlas.empty() ? "AQUAGI01" : "AQUAGI03";
     out(grid.size);
     for (auto* values : {&grid.points,&grid.walls,&grid.sees})
         out.bytes.append(reinterpret_cast<const char*>(values->data()), values->size()*sizeof(float));
@@ -898,7 +1047,7 @@ Object bakeSceneLight(const Level& level, const std::string& path) {
 
 RoomLight readSceneLight(const std::string& path) {
     auto bytes = readFile(path);
-    if (!bytes.starts_with("AQUAGI01") && !bytes.starts_with("AQUAGI02")) throw std::runtime_error("Invalid lighting file");
+    if (!bytes.starts_with("AQUAGI01") && !bytes.starts_with("AQUAGI02") && !bytes.starts_with("AQUAGI03")) throw std::runtime_error("Invalid lighting file");
     FromBytes in{std::string_view(bytes).substr(8)};
     RoomLight grid;
     in(grid.size);
@@ -920,14 +1069,31 @@ RoomLight readSceneLight(const std::string& path) {
         count = size_t(RoomLight::side)*RoomLight::side*RoomLight::charts;
         read(grid.atlas,4);
     }
+    if (bytes.starts_with("AQUAGI03")) {
+        count=9*128*64;
+        read(grid.atlas,4);
+        for (size_t k=0;k<6144*4;++k)
+            if (grid.atlas[k]<0 || grid.atlas[k]>512 || grid.atlas[k]!=std::floor(grid.atlas[k]))
+                throw std::runtime_error("Invalid lighting chart index");
+    }
     if (!in.bytes.empty()) throw std::runtime_error("Unexpected lighting data");
     return grid;
+}
+Object bakeSceneLight(const Level& level, const std::string& path) {
+    return bakeVolume(level,path);
 }
 std::vector<Object> bakeWorldLighting(const Level& level, const std::string& path) {
     std::vector<Object> volumes;
     auto poses = level.matrices();
     auto base = std::filesystem::path(path);
     base.replace_extension();
+    Borders edges;
+    for (size_t i=0;i<level.objects.size();++i) {
+        auto* region=findComponent(level.objects[i],"Region");
+        if (!region || region->file.empty()) continue;
+        auto& m=poses[i].m;
+        edges.collect(Level::load(region->file),{m[12],m[13],m[14]},i);
+    }
     // Generated objects belong to the parent scene. Do not edit authored
     // region files or change the indices used by streamed objects.
     for (size_t i=0;i<level.objects.size();++i) {
@@ -935,7 +1101,8 @@ std::vector<Object> bakeWorldLighting(const Level& level, const std::string& pat
         if (!region || region->file.empty()) continue;
         auto sector = Level::load(region->file);
         if (!std::ranges::any_of(sector.objects, [](auto& o){return o.visible && stands(o);})) continue;
-        auto volume = bakeSceneLight(sector,base.string()+"-sector-"+std::to_string(i)+".aqualight");
+        auto& at=poses[i].m;
+        auto volume = bakeVolume(sector,base.string()+"-sector-"+std::to_string(i)+".aqualight",&edges,i,{at[12],at[13],at[14]});
         volume.name = "Baked sector " + std::to_string(i);
         auto& m = poses[i].m;
         volume.transform.position += Vec3{m[12],m[13],m[14]};

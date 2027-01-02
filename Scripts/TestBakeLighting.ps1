@@ -16,6 +16,7 @@ Assert-File "$root/Game/Levels/Room.level" 'Baked scene lighting','\.aqualight',
 Assert-File "$root/Studio.log" 'Rendered preview Tile.ppm' 'Using live lighting for|Lighting bake:'
 $files=@(Get-ChildItem "$root/Game/Levels/Lighting/*.aqualight")
 if($files.Count -ne 1 -or $files[0].Length -le 20){throw 'Expected one non-empty probe file'}
+if ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($files[0].FullName),0,8) -ne 'AQUAGI03'){throw 'Expected packed UV charts'}
 Invoke-Aqua reopen '--project Game' -Frame 90 -Then 60,'export out Baked'
 & "$PSScriptRoot/Unpack.ps1" "$root/Game/out/data.pack" "$root/unpacked"
 $packed = @(Get-ChildItem "$root/unpacked" -Recurse -Filter *.aqualight)

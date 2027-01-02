@@ -3,6 +3,13 @@
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
 <!-- engines -->
+## 2027-01-02 (225) - Packed surface UVs and cross-sector lighting
+
+- Committed sector lighting as ee743d1 first. Bake Lighting now packs planar charts, samples irradiance at triangle positions and gathers nearby static meshes and local lights from adjoining sectors. Legacy probe and projected map files remain readable.
+- [Saint Barth measurements](SectorUV/README.md) and [frame viewer](SectorUV/index.html). The copied island baked in 103.08 s. All 148 smaller sectors have maps, up from 111. Median GPU time changed by +0.20, -0.14 and +0.27 ms at 1080p, 1440p and 4K. The main visible difference is brighter shaded plaster under the balconies.
+- Probe fallback remains for crowded cells and surfaces outside the chart budget. Neighbor terrain, paths and vegetation instances are excluded.
+- D3D12 tests passed including the translated emissive neighbor test. Studio baked AQUAGI03, reopened and exported byte-identical lighting in a small test project. The full island used the benchmark harness.
+
 ## 2027-01-02 (224) - Sector probes and projected irradiance maps
 
 - Committed the 10 km bake fix first as 4183032. Bake Lighting now processes direct Region files, stores the volumes on the parent scene, and computes adaptive sector grids plus six depth-tested lightmaps for volumes up to 512 m. Older files remain readable.
