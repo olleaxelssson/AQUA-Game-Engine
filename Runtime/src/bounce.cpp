@@ -9,6 +9,7 @@
 #include <engine/surface.hpp>
 #include <array>
 #include <bit>
+#include <bx/math.h>
 namespace engine {
 namespace {
 constexpr int rays = 160;
@@ -20,15 +21,37 @@ Vec3 through(Vec3 p, const Matrix& m) {
 Color operator*(Color a, Color b) { return {a.r * b.r, a.g * b.g, a.b * b.b}; }
 Color& operator+=(Color& a, Color b) { return a = {a.r + b.r, a.g + b.g, a.b + b.b}; }
 bool stands(const Object& o) { // A thing that moves by physics or bones does not light the room.
-    return o.cast && o.body != Body::Dynamic && (o.terrain || (!o.model.empty() && o.model.find("#pose") == o.model.npos)) && !findComponent(o, "Water") && !findComponent(o, "River") && !findComponent(o, "Decal") && !findComponent(o, "Cloth") && !onlyPlace(o);
+    return o.cast && o.body != Body::Dynamic && (o.terrain || followsPath(o) || (!o.model.empty() && o.model.find("#pose") == o.model.npos)) && !findComponent(o, "Water") && !findComponent(o, "River") && !findComponent(o, "Decal") && !findComponent(o, "Cloth") && !onlyPlace(o);
 }
 struct Triangle {
     Vec3 a, ab, ac, normal;
     uint32_t look;
     bool receiver;
 };
+// Keep the full-resolution paint field even when the height mesh is reduced.
+struct GroundPaint {
+    const Terrain* tile;
+    Matrix inverse;
+    std::array<Color,4> albedo{0u,0u,0u,0u};
+    Color sample(Vec3 at) const {
+        const auto local=through(at,inverse);
+        const int n=tile->cells;
+        auto coord=[&](float v){return std::clamp((v/tile->size+.5f)*n,0.f,float(n));};
+        const float u=coord(local.x),v=coord(local.z);
+        const int x=std::min(int(u),n-1),z=std::min(int(v),n-1);
+        const size_t first=size_t(z)*(n+1)+x;
+        const auto& weights=tile->weights;
+        Color result{0,0,0};
+        for(int layer=0;layer<4;++layer) {
+            auto row=[&](size_t k){return std::lerp(float(weights[k][layer]),float(weights[k+1][layer]),u-x);};
+            result+=albedo[layer]*(std::lerp(row(first),row(first+n+1),v-z)/255.f);
+        }
+        return result;
+    }
+};
 struct Look {
     Color base{0, 0, 0}, glow{0, 0, 0};
+    int paint=-1;
 };
 struct Hit {
     float distance = INFINITY;
@@ -61,6 +84,7 @@ struct Scenery {
     };
     std::vector<Triangle> triangles;
     std::vector<Look> looks;
+    std::vector<GroundPaint> paints;
     std::vector<Node> nodes;
     Leaves leaves;
     struct Loose {
@@ -95,6 +119,7 @@ struct Scenery {
             static const Matrix still;
             const bool path = followsPath(o);
             const auto& pose = path ? still : poses[i];
+            int paint=-1;
             Color base = o.material.color * (1 - o.material.metallic);
             try {
                 if (o.terrain) {
@@ -111,7 +136,15 @@ struct Scenery {
                         }
                         ground=land->mesh(window.x0,window.z0,window.x1-window.x0,window.z1-window.z0);
                     } else ground = o.terrain->coarse(256).mesh();
-                    base = o.terrain->layers[0].color * mean(o.terrain->layers[0].texture); // shortcut: one color for the whole field.
+                    GroundPaint field{o.terrain.get()};
+                    bx::mtxInverse(field.inverse.m,pose.m);
+                    for(size_t k=0;k<field.albedo.size();++k) {
+                        auto& layer=o.terrain->layers[k];
+                        field.albedo[k]=layer.color*mean(layer.texture);
+                    }
+                    paint=int(paints.size());
+                    paints.push_back(field);
+                    base=field.albedo[0];
                 } else if (path)
                     ground = pathMesh(level, poses, i), base = base * mean(o.material.texture);
                 else {
@@ -155,7 +188,7 @@ struct Scenery {
                     continue;
                 }
             }
-            looks.push_back({base, shine});
+            looks.push_back({base, shine, paint});
             for (size_t k = 0; k + 2 < mesh->size(); k += 3) {
                 auto* v = &(*mesh)[k];
                 const Vec3 a = through(v[0].pos, pose), b = through(v[1].pos, pose), c = through(v[2].pos, pose);
@@ -448,14 +481,16 @@ std::vector<Room> roomsOf(const Level& level, std::span<const Matrix> poses, Vec
 static uint64_t groundState(const Room& room, const Terrain& t, const Matrix& pose, size_t limit) {
     uint64_t state = 14695981039346656037u;
     auto add = [&](auto... values) { ((state = (state ^ std::bit_cast<uint32_t>(values)) * 1099511628211u), ...); };
-    add(t.size, t.cells, t.layers[0].color.r, t.layers[0].color.g, t.layers[0].color.b);
-    for (char c : t.layers[0].texture)
-        add(int(c));
+    add(t.size,t.cells);
+    for(const auto& layer:t.layers) {
+        add(layer.color.r,layer.color.g,layer.color.b);
+        for(char c:layer.texture) add(int(c));
+    }
     auto [low, high, x0, x1, z0, z1] = groundWindow(room,t,pose);
     for (int z = z0; z <= z1; z++)
         for (int x = x0; x <= x1; x++) {
             const size_t i = size_t(z) * size_t(t.cells + 1) + size_t(x);
-            add(t.heights[i]);
+            add(t.heights[i],std::bit_cast<uint32_t>(t.weights[i]));
             if (!t.holes.empty())
                 add(int(t.holes[i]));
         }
@@ -686,6 +721,7 @@ RoomLight lightRoom(const Room& room, const Level& level, std::span<const Matrix
         if (back)
             *back = behind;
         Seen s{from + way * hit.distance, behind ? -hit.of->normal : hit.of->normal, of.glow, of.base * (1 / pi)};
+        if(of.paint>=0) s.base=scene.paints[of.paint].sample(s.at)*(1/pi);
         s.first += direct(s.at, s.normal) * s.base;
         s.first = s.first * left + green, s.base = s.base * left;
         s.open = scene.leaves.through(s.at + s.normal * .1f, unit(s.normal + Vec3{0, 1.01f, 0}), INFINITY);
@@ -949,6 +985,7 @@ struct BorderGeometry {
     Matrix pose;
     Vec3 low, high;
     size_t sector;
+    std::vector<LitVertex> generated;
 };
 struct BorderLand {
     Object ground;
@@ -1022,7 +1059,24 @@ struct Borders {
                 lands.push_back(std::move(land));
                 continue;
             }
-            if (index==SIZE_MAX || !stands(o) || followsPath(o) || isHole(part,i)) continue;
+            if (!stands(o) || isHole(part,i)) continue;
+            if (followsPath(o)) {
+                // Generate with the source control points and terrain. Path vertices
+                // already include the object transform. Only translate the region.
+                auto mesh=pathMesh(part,poses,i);
+                if(mesh.empty()) continue;
+                auto box=boundsOf(mesh);
+                Vec3 at=offset+Vec3{box.center[0],box.center[1],box.center[2]};
+                Vec3 extent{box.extent[0],box.extent[1],box.extent[2]};
+                Matrix pose;
+                pose.m[12]=offset.x; pose.m[13]=offset.y; pose.m[14]=offset.z;
+                Object proxy;
+                proxy.model="@bake-path/"+std::to_string(objects.size());
+                proxy.material=o.material;
+                objects.push_back({std::move(proxy),pose,at-extent,at+extent,index,std::move(mesh)});
+                continue;
+            }
+            if (index==SIZE_MAX) continue;
             auto [it,fresh]=boxes.try_emplace(o.model);
             if (fresh) {
                 auto mesh=readModel(o.model);
@@ -1102,16 +1156,18 @@ static Object bakeVolume(const Level& level,const std::string& path,const Border
         };
         // Include transport geometry without enlarging this sector's UV bounds.
         for(const auto& land:edges->lands)
-            if(land.sector!=sector) land.append(joined,transforms,room,offset);
+            if(sector!=SIZE_MAX && land.sector!=sector) land.append(joined,transforms,room,offset);
         for (const auto& neighbor:edges->objects)
-            if (neighbor.sector!=sector && touches(neighbor.low,neighbor.high,16.f)) {
+            if (neighbor.sector!=sector && (sector!=SIZE_MAX || !neighbor.generated.empty()) && touches(neighbor.low,neighbor.high,16.f)) {
                 auto pose=neighbor.pose;
                 for (int k=0;k<3;++k) pose.m[12+k]-=(&offset.x)[k];
                 transforms.push_back(pose);
+                if(!neighbor.generated.empty())
+                    files.meshes.try_emplace(neighbor.object.model,neighbor.generated);
                 joined.objects.push_back(neighbor.object);
             }
         for (auto [from,light]:edges->lamps)
-            if (from!=sector && touches(light.position,light.position,light.range>0?light.range:50.f)) {
+            if (sector!=SIZE_MAX && from!=sector && touches(light.position,light.position,light.range>0?light.range:50.f)) {
                 light.position=light.position-offset;
                 joined.lights.push_back(light);
             }
@@ -1195,7 +1251,7 @@ std::vector<Object> bakeWorldLighting(const Level& level, const std::string& pat
         volumes.push_back(std::move(volume));
     }
     if (volumes.empty() || std::ranges::any_of(level.objects, [](auto& o){return o.visible && stands(o);}))
-        volumes.push_back(bakeSceneLight(level,path));
+        volumes.push_back(bakeVolume(level,path,&edges));
     return volumes;
 }
 

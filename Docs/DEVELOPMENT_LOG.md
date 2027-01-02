@@ -3,6 +3,12 @@
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
 <!-- engines -->
+## 2027-01-02 (227) - Painted terrain bounce and procedural paths
+
+- Committed terrain and plants as 81791ab first. Use four bilinear ground weights and mean layer texture colors at ray hits. Gather static generated paths across a 16 m border. Include paths without model assets.
+- [Saint Barth report](SectorPaths/README.md) and [viewer](SectorPaths/index.html). Island copy has 877 eligible paths. Bake took 234.94 s. Occupied texels fell 6.9% as receiver coverage changed. D3D12 median deltas were +0.191, -0.067 and -0.084 ms. The 1080p and 4K p95 times increased.
+- D3D12 tests passed including paint blends and a translated procedural road. Studio small-project bake, reopen and export passed. Full island tested in the benchmark harness.
+
 ## 2027-01-02 (226) - Terrain and plant lighting across sectors
 
 - Committed packed charts as f8d7dbd first. Sector bakes now gather parent and sibling terrain patches and plant instances. Ground bounce uses the first layer. Neighbor paths remain excluded.

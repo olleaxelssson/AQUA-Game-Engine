@@ -2,6 +2,7 @@
 #include "window.hpp"
 #include <engine/math.hpp>
 #include <engine/flat.hpp>
+#include <engine/surface.hpp>
 #include <engine/world.hpp>
 #include <engine/bounce.hpp>
 #include <thread>
@@ -21,19 +22,34 @@ int main(int argc, char** argv) {
     fs::create_directories(out);
     if (route == "land" && island) {
         auto level=Level::load(argv[8]);
-        size_t tiles=0,plants=0;
+        size_t tiles=0,plants=0,paths=0;
+        std::array<size_t,4> painted{};
         auto count=[&](const Level& part) {
-            for(auto& o:part.objects) if(o.terrain && o.visible) {
+            auto poses=part.matrices();
+            std::vector<bool> visible;
+            for(size_t i=0;i<part.objects.size();++i) {
+                auto& o=part.objects[i];
+                visible.push_back(o.visible && (o.parent<0 || visible[size_t(o.parent)]));
+                if(!visible.back()) continue;
+                if(o.cast && o.body!=Body::Dynamic && followsPath(o) && !findComponent(o,"River") &&
+                   !findComponent(o,"Water") && !isHole(part,i) && !pathMesh(part,poses,i).empty()) ++paths;
+                if(!o.terrain) continue;
+                const auto& weights=o.terrain->weights;
+                for(size_t j=0;j<weights.size();++j)
+                    for(size_t k=0;k<4;++k) painted[k]+=weights[j][k]!=0;
                 ++tiles;
                 plants+=o.terrain->plants.size();
             }
         };
         count(level);
         print("parent tiles and plants",tiles,plants);
-        tiles=plants=0;
+        print("parent generated paths",paths);
+        print("painted points by layer",painted[0],painted[1],painted[2],painted[3]);
+        tiles=plants=paths=0;
         for(auto& o:level.objects)
             if(auto* region=findComponent(o,"Region");region && !region->file.empty()) count(Level::load(region->file));
         print("region tiles and plants",tiles,plants);
+        print("region generated paths",paths);
         return 0;
     }
     if (route == "bake" && island) {

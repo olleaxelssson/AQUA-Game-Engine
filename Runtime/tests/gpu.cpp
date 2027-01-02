@@ -1570,6 +1570,32 @@ void Tests::bounces() {
         CHECK(std::abs(clear-bare)>1 && canopy<bare-1);
         wall.objects[1].cast=false;
         CHECK(std::abs(amount()-bare)<.01);
+        land->plants.clear();
+        land->layers[0].color=0x101010;
+        land->layers[3].color=0xff1010;
+        const double soil=amount();
+        land->weights.assign(land->heights.size(),{0,0,0,255});
+        const double rock=amount();
+        land->weights.assign(land->heights.size(),{127,0,0,128});
+        const double mixed=amount();
+        print("soil, rock, mixed red",soil,rock,mixed);
+        CHECK(soil+1<mixed && mixed+1<rock);
+        // No model asset. The neighboring road is generated from child points.
+        wall.objects.clear();
+        wall.objects.resize(4);
+        for(auto& obj:wall.objects) obj.model.clear();
+        wall.objects[0].components={{"Road",{{"width",4}}}};
+        for(int j=1;j<=3;++j) {
+            wall.objects[j].parent=0;
+            wall.objects[j].transform.position={float(j-2)*4,2,-2};
+        }
+        const double road=amount();
+        wall.objects[0].material.emissive={8,0,0};
+        const double glowing=amount();
+        world.objects[1].transform.position.z=200;
+        const double away=amount();
+        print("road, emissive road, distant road",road,glowing,away);
+        CHECK(glowing>road+1 && std::abs(away-clear)<.01);
         fs::remove(a);
         fs::remove(b);
 
