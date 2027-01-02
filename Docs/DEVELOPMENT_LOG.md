@@ -3,6 +3,12 @@
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
 <!-- engines -->
+## 2027-01-02 (228) - Terrain texels and height blending in baked lighting
+
+- Committed four-layer and path work as f8c5fc8 first. Use wrapped mip-zero bilinear terrain samples, variation offsets, alpha or brightness heights and normalized exponential weights. Reuse decoded layer images for each world bake. Live probes retain average colors.
+- [Saint Barth report](TerrainTexels/README.md) and [viewer](TerrainTexels/index.html). All 148 sector charts matched the previous coverage. Island copy baked in 169.89 s. D3D12 median changes were within 0.11 ms. The waterfront difference was barely visible.
+- D3D12 regression suite passed with equal-histogram texture placement, alpha and brightness checks. Rebuilt Studio passed the small bake, reload and export test.
+
 ## 2027-01-02 (227) - Painted terrain bounce and procedural paths
 
 - Committed terrain and plants as 81791ab first. Use four bilinear ground weights and mean layer texture colors at ray hits. Gather static generated paths across a 16 m border. Include paths without model assets.

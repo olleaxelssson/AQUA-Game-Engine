@@ -28,11 +28,51 @@ struct Triangle {
     uint32_t look;
     bool receiver;
 };
+using Pixel=std::array<float,4>;
+static Pixel mixPixel(Pixel a,const Pixel& b,float t) {
+    for(size_t k=0;k<4;++k) a[k]+=(b[k]-a[k])*t;
+    return a;
+}
+static float fraction(float v) {return v-std::floor(v);}
+static float cubic(float x) {return x*x*(3-2*x);}
+// Same patch offsets as layer() in lit.sh. Hash from clouds.sh, Dave Hoskins,
+// "Hash without Sine", MIT, see ThirdParty/ShaderParts/LICENSE.
+static float patchNoise(float x,float y) {
+    auto hash=[](float x,float y) {
+        float a=fraction(x*.1031f),b=fraction(y*.1031f);
+        float d=a*(b+33.33f)+b*(a+33.33f)+a*(a+33.33f);
+        return fraction(((a+d)+(b+d))*(a+d));
+    };
+    float u=std::floor(x),v=std::floor(y),t=cubic(x-u);
+    return std::lerp(std::lerp(hash(u,v),hash(u+1,v),t),
+                     std::lerp(hash(u,v+1),hash(u+1,v+1),t),cubic(y-v));
+}
+static Pixel terrainPixel(const Image& image,float u,float v,bool vary) {
+    auto sample=[&](float x,float y){
+        x=fraction(x)*image.width-.5f;
+        y=fraction(y)*image.height-.5f;
+        int i=int(std::floor(x)),j=int(std::floor(y));
+        auto get=[&](int a,int b) {
+            a=a<0?image.width-1:a==image.width?0:a;
+            b=b<0?image.height-1:b==image.height?0:b;
+            auto p=image.pixels.data()+4*(size_t(b)*image.width+a);
+            return Pixel{p[0]/255.f,p[1]/255.f,p[2]/255.f,p[3]/255.f};
+        };
+        return mixPixel(mixPixel(get(i,j),get(i+1,j),x-i),
+                        mixPixel(get(i,j+1),get(i+1,j+1),x-i),y-j);
+    };
+    if(!vary) return sample(u,v);
+    float place=patchNoise(u*.35f,v*.35f)*8,at=std::floor(place);
+    auto patch=[&](float k){return sample(u+std::sin(3*k),v+std::sin(7*k));};
+    return mixPixel(patch(at),patch(at+1),cubic(std::clamp((place-at-.3f)/.4f,0.f,1.f)));
+}
+static float gray(const Pixel& c) {return .299f*c[0]+.587f*c[1]+.114f*c[2];}
 // Keep the full-resolution paint field even when the height mesh is reduced.
 struct GroundPaint {
     const Terrain* tile;
     Matrix inverse;
     std::array<Color,4> albedo{0u,0u,0u,0u};
+    std::array<const RoomFiles::LayerImage*,4> textures{};
     Color sample(Vec3 at) const {
         const auto local=through(at,inverse);
         const int n=tile->cells;
@@ -42,11 +82,27 @@ struct GroundPaint {
         const size_t first=size_t(z)*(n+1)+x;
         const auto& weights=tile->weights;
         Color result{0,0,0};
+        float sum=0;
         for(int layer=0;layer<4;++layer) {
             auto row=[&](size_t k){return std::lerp(float(weights[k][layer]),float(weights[k+1][layer]),u-x);};
-            result+=albedo[layer]*(std::lerp(row(first),row(first+n+1),v-z)/255.f);
+            float w=std::lerp(row(first),row(first+n+1),v-z)/255.f;
+            if(w<=0) continue;
+            Color c=albedo[layer];
+            if(auto* tex=textures[layer]) {
+                const auto& l=tile->layers[layer];
+                const float copies=tile->size/l.tile;
+                auto pixel=terrainPixel(tex->image,u/n*copies,v/n*copies,l.vary);
+                if(tile->blend>0) {
+                    const float rise=tex->mean[3]<.99f ? pixel[3] :
+                        std::min(1.f,.5f*gray(pixel)/std::max(.02f,gray(tex->mean)));
+                    w*=std::exp2(12.f*tile->blend*rise);
+                }
+                c=c*Color{std::pow(pixel[0],2.2f),std::pow(pixel[1],2.2f),std::pow(pixel[2],2.2f)};
+            }
+            result+=c*w;
+            sum+=w;
         }
-        return result;
+        return result*(1.f/std::max(.001f,sum));
     }
 };
 struct Look {
@@ -140,7 +196,23 @@ struct Scenery {
                     bx::mtxInverse(field.inverse.m,pose.m);
                     for(size_t k=0;k<field.albedo.size();++k) {
                         auto& layer=o.terrain->layers[k];
-                        field.albedo[k]=layer.color*mean(layer.texture);
+                        if(!room.bake) {
+                            field.albedo[k]=layer.color*mean(layer.texture);
+                            continue;
+                        }
+                        auto it=files.layers.find(layer.texture);
+                        if(it==files.layers.end()) {
+                            auto sizes=imageSizes(layer.texture);
+                            auto image=readImage(sizes.empty()?layer.texture:sizes.rbegin()->second);
+                            std::array<uint64_t,4> totals{};
+                            for(size_t j=0;j<image.pixels.size();++j) totals[j%4]+=image.pixels[j];
+                            Pixel average{};
+                            for(size_t j=0;j<4;++j)
+                                average[j]=float(double(totals[j])/(255.*image.width*image.height));
+                            it=files.layers.emplace(layer.texture,RoomFiles::LayerImage{std::move(image),average}).first;
+                        }
+                        field.albedo[k]=layer.color;
+                        field.textures[k]=&it->second;
                     }
                     paint=int(paints.size());
                     paints.push_back(field);
@@ -1019,6 +1091,7 @@ struct BorderLand {
     }
 };
 struct Borders {
+    std::map<std::string,RoomFiles::LayerImage> layers;
     std::vector<BorderLand> lands;
     std::vector<BorderGeometry> objects;
     std::vector<std::pair<size_t,Light>> lamps;
@@ -1102,12 +1175,13 @@ struct Borders {
         }
     }
 };
-static Object bakeVolume(const Level& level,const std::string& path,const Borders* edges=nullptr,
+static Object bakeVolume(const Level& level,const std::string& path,Borders* edges=nullptr,
                          size_t sector=SIZE_MAX,Vec3 offset={}) {
 
     if (level.plane != Plane::None) throw std::runtime_error("Bake Lighting needs a 3D scene");
     const auto poses = level.matrices();
     RoomFiles files;
+    if(edges) files.layers.swap(edges->layers);
     Vec3 lo{1e30f,1e30f,1e30f}, hi{-1e30f,-1e30f,-1e30f};
     std::vector<bool> visible;
     for (size_t i = 0; i < level.objects.size(); ++i) {
@@ -1174,6 +1248,7 @@ static Object bakeVolume(const Level& level,const std::string& path,const Border
     }
     const auto& source=edges?joined:level;
     auto grid = lightRoom(room,source,edges?transforms:poses,source.lights,sky,files);
+    if(edges) files.layers.swap(edges->layers);
 
     ToBytes out;
     out.bytes = grid.atlas.empty() ? "AQUAGI01" : "AQUAGI03";

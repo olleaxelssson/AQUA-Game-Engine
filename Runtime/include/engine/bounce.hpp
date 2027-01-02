@@ -42,6 +42,8 @@ struct RoomFiles { // What was read, for the next time.
     std::map<std::string, PlantShape> plants;
     std::map<std::string, std::vector<LitVertex>> meshes;
     std::map<std::string, Color> means;
+    struct LayerImage { Image image; std::array<float,4> mean; };
+    std::map<std::string,LayerImage> layers; // Shared across sectors of one bake.
 };
 // plantLimit: as Lighting::plantLimit.
 RoomLight lightRoom(const Room& room, const Level& level, std::span<const Matrix> poses, std::span<const Light> lights, const Environment& sky, RoomFiles& files, size_t plantLimit = Terrain::mostPlants);

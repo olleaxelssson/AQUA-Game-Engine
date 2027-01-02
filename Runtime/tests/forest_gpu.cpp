@@ -24,6 +24,8 @@ int main(int argc, char** argv) {
         auto level=Level::load(argv[8]);
         size_t tiles=0,plants=0,paths=0;
         std::array<size_t,4> painted{};
+        std::set<std::string> layerFiles;
+        size_t blended=0,varied=0;
         auto count=[&](const Level& part) {
             auto poses=part.matrices();
             std::vector<bool> visible;
@@ -34,6 +36,11 @@ int main(int argc, char** argv) {
                 if(o.cast && o.body!=Body::Dynamic && followsPath(o) && !findComponent(o,"River") &&
                    !findComponent(o,"Water") && !isHole(part,i) && !pathMesh(part,poses,i).empty()) ++paths;
                 if(!o.terrain) continue;
+                blended+=o.terrain->blend>0;
+                for(auto& layer:o.terrain->layers) {
+                    if(!layer.texture.empty()) layerFiles.insert(layer.texture);
+                    varied+=layer.vary;
+                }
                 const auto& weights=o.terrain->weights;
                 for(size_t j=0;j<weights.size();++j)
                     for(size_t k=0;k<4;++k) painted[k]+=weights[j][k]!=0;
@@ -50,6 +57,7 @@ int main(int argc, char** argv) {
             if(auto* region=findComponent(o,"Region");region && !region->file.empty()) count(Level::load(region->file));
         print("region tiles and plants",tiles,plants);
         print("region generated paths",paths);
+        print("distinct terrain textures, height-blended tiles, varied layers",layerFiles.size(),blended,varied);
         return 0;
     }
     if (route == "bake" && island) {

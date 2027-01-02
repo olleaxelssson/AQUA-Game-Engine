@@ -1580,6 +1580,40 @@ void Tests::bounces() {
         const double mixed=amount();
         print("soil, rock, mixed red",soil,rock,mixed);
         CHECK(soil+1<mixed && mixed+1<rock);
+        // A low alpha layer should yield to the other material. Both have white RGB.
+        auto low=folder/"low.png";
+        savePng({1,1,{255,255,255,0}},low);
+        land->layers[3].texture=low.string();
+        CHECK(std::abs(amount()-mixed)<.1);
+        land->blend=1;
+        const double lowRed=amount();
+        land->layers[3].texture.clear();
+        land->layers[0].texture=low.string();
+        const double highRed=amount();
+        CHECK(lowRed<mixed && highRed>mixed);
+        fs::remove(low);
+        land->layers[0].texture.clear();
+        land->blend=0;
+        // Two images have identical histograms. Only the location of the
+        // bright texels changes. A per-image mean cannot distinguish them.
+        auto bands=[&](bool reverse,float blend) {
+            auto path=folder/(reverse?"ends.png":"center.png");
+            Image image{8,1,{}};
+            for(int j=0;j<8;++j) {
+                uint8_t c=((j>=2 && j<6)!=reverse)?255:16;
+                image.pixels.insert(image.pixels.end(),{c,c,c,255});
+            }
+            savePng(image,path);
+            land->layers[3].tile=16;
+            land->layers[3].texture=path.string();
+            land->blend=blend;
+            double value=amount();
+            fs::remove(path);
+            return value;
+        };
+        const double middle=bands(false,0),ends=bands(true,0),raised=bands(false,1);
+        print("alpha low/high, center, ends, brightness blend",lowRed,highRed,middle,ends,raised);
+        CHECK(std::abs(middle-ends)>1 && std::abs(raised-middle)>1);
         // No model asset. The neighboring road is generated from child points.
         wall.objects.clear();
         wall.objects.resize(4);
