@@ -6,7 +6,7 @@
 #include <map>
 #include <set>
 namespace engine {
-static constexpr const char* kinds[]{"Canvas", "Image", "Text", "Button", "Slider", "Toggle", "Entry"};
+static constexpr const char* kinds[]{"Canvas", "Image", "Text", "Button", "Slider", "Toggle", "Entry", "ProgressBar", "Crosshair", "RadialMeter"};
 std::optional<Control::Kind> controlKind(const std::string& name) {
     auto it = std::find(std::begin(kinds), std::end(kinds), name);
     return it == std::end(kinds) ? std::nullopt : std::optional(Control::Kind(it - std::begin(kinds)));
@@ -221,7 +221,7 @@ MenuWords Interface::words(const std::map<std::string, float>& kept, const std::
         out.page = "menu";
     std::set<std::string> names; // They are said with their parts.
     for (auto* p : all) {
-        if (p->control->kind < Kind::Button)
+        if (!p->control->interactive())
             continue;
         auto name = nameOf(shown, *p, kept);
         names.insert(name), out.of++;
@@ -241,7 +241,7 @@ MenuWords Interface::words(const std::map<std::string, float>& kept, const std::
             out.value = c.typed;
     }
     for (auto* p : all)
-        if (p->control->kind < Kind::Button && p->x < p->cut[2] && p->y < p->cut[3] && p->x + p->w > p->cut[0] && p->y + p->h > p->cut[1])
+        if (!p->control->interactive() && p->x < p->cut[2] && p->y < p->cut[3] && p->x + p->w > p->cut[0] && p->y + p->h > p->cut[1])
             if (auto text = textOf(*p->control, kept); !text.empty() && !names.contains(text))
                 out.texts.push_back(std::move(text));
     return out;
@@ -548,7 +548,7 @@ std::vector<ScreenShape> Interface::frame(const Controls& controls, const std::f
     // Only the menu in front takes input.
     std::vector<Place*> list;
     for (size_t i = 0; i < all.size(); i++)
-        if (all[i].first.canvas == top && top && shown[i].control->kind >= Kind::Button)
+        if (all[i].first.canvas == top && top && shown[i].control->interactive())
             list.push_back(&shown[i]);
     auto has = [&](Control* c) { return std::any_of(list.begin(), list.end(), [&](auto* p) { return p->control == c; }); };
     Place* over = nullptr;
@@ -703,7 +703,9 @@ std::vector<ScreenShape> Interface::frame(const Controls& controls, const std::f
                     break;
                 }
             }
-            if (c.settings.file.empty())
+            if (c.settings.file.empty() && c.of("fade_left")>0)
+                out.push_back({ScreenShape::Kind::Fade,p.x,p.y,p.w,p.h,color,opacity});
+            else if (c.settings.file.empty())
                 box(p.x, p.y, p.w, p.h, color, opacity, c.of("corner"));
             else
                 framed(out, {.kind = ScreenShape::Kind::Picture, .x = p.x, .y = p.y, .w = p.w, .h = p.h, .color = color, .opacity = opacity, .text = c.settings.file, .from = c.from}, c.of("border"), p.scale);
@@ -712,6 +714,60 @@ std::vector<ScreenShape> Interface::frame(const Controls& controls, const std::f
                 box(p.x + p.w - wide - 2 * p.scale, p.y + p.h * c.scrolled / whole, wide, p.h * p.h / p.scale / whole, {1, 1, 1}, .5f, 2);
             }
             break;
+        case Kind::RadialMeter:
+        case Kind::ProgressBar: {
+            const auto key=c.settings.words.find("filled_by");
+            const auto it=key==c.settings.words.end()?kept.end():kept.find(key->second);
+            const float value=it==kept.end()?c.of("value"):it->second;
+            const float part=std::clamp(value/c.of("full"),0.f,1.f);
+            if(c.kind==Kind::RadialMeter) {
+                const Color fill=part<=c.of("warning") ? colorOf(c.settings,"low") : color;
+                out.push_back({.kind=ScreenShape::Kind::Gauge,.x=p.x,.y=p.y,.w=p.w,.h=p.h,
+                    .color=fill,.opacity=opacity,.align=int(c.of("icon")),.around=part,.begin=c.of("segments")});
+                break;
+            }
+            const int direction=int(c.of("direction"));
+            const bool vertical=direction==1 || direction==3;
+            const float radius=c.of("corner");
+            box(p.x,p.y,p.w,p.h,colorOf(c.settings,"track"),opacity,radius);
+            const int count=int(c.of("segments"));
+            const float span=vertical?p.h:p.w;
+            const float gap=std::min(c.of("gap")*p.scale,span/(2*count));
+            const float unit=(span-gap*(count-1))/count;
+            const auto tint=part<=c.of("warning")?colorOf(c.settings,"low"):color;
+            for(int j=0;j<count;++j) {
+                const float length=unit*std::clamp(part*count-j,0.f,1.f);
+                if(length<=0) break;
+                float start=j*(unit+gap);
+                if(direction==1 || direction==2) start=span-start-length;
+                if(vertical) box(p.x,p.y+start,p.w,length,tint,opacity,radius);
+                else box(p.x+start,p.y,length,p.h,tint,opacity,radius);
+            }
+            break;
+        }
+        case Kind::Crosshair: {
+            // Snap narrow strokes to pixels. A subpixel crosshair can disappear
+            // between samples in a small Studio viewport.
+            const float t=std::min({p.w,p.h,std::max(1.f,std::round(c.of("thickness")*p.scale))});
+            const float cx=std::round(p.x+(p.w-t)*.5f)+t*.5f;
+            const float cy=std::round(p.y+(p.h-t)*.5f)+t*.5f;
+            const float gap=c.of("gap")*p.scale;
+            const float dx=p.w*.5f-gap,dy=p.h*.5f-gap;
+            auto draw=[&](float pad,Color ink) {
+                auto stroke=[&](float x,float y,float w,float h) {
+                    if(w>0 && h>0) box(x-pad,y-pad,w+2*pad,h+2*pad,ink,opacity,0);
+                };
+                stroke(p.x,cy-t*.5f,dx,t);
+                stroke(cx+gap,cy-t*.5f,dx,t);
+                stroke(cx-t*.5f,p.y,t,dy);
+                stroke(cx-t*.5f,cy+gap,t,dy);
+                const float dot=c.of("dot")==0 ? 0 : std::min({p.w,p.h,std::max(1.f,std::round(c.of("dot")*p.scale))});
+                stroke(cx-dot*.5f,cy-dot*.5f,dot,dot);
+            };
+            if(c.of("outline")>0) draw(std::max(1.f,std::round(c.of("outline")*p.scale)),{.01f,.015f,.02f});
+            draw(0,color);
+            break;
+        }
         case Kind::Text: words(p.x, p.w, int(c.of("align")), color); break;
         case Kind::Button: {
             const float more = held ? -.08f : lit ? .1f : 0;
@@ -859,7 +915,7 @@ std::vector<ComponentType> screenTypes() {
     const Color blue{.13f, .45f, .62f};
     auto make = makeBehaviour<Screen>;
     using Needs = ComponentType::Needs;
-    return {{"Canvas", "A screen over the picture. Objects below it can have an Image, Text, Button, Slider, Toggle or Entry. Their letters can come from a picture: choose a .fnt file.",
+    return {{"Canvas", "A screen over the picture. Objects below it can have an Image, Text, ProgressBar, Crosshair, Button, Slider, Toggle or Entry. Their letters can come from a picture: choose a .fnt file.",
              {{"width", 1280, 100, 10000, false, "Units across a window of the same shape. All below it grows and shrinks with the window."},
               {"height", 720, 100, 10000, false, "Units down"},
               {"channel", 0, 0, 64, true, "Shows while this channel is on. 0 and no key: always."},
@@ -877,8 +933,30 @@ std::vector<ComponentType> screenTypes() {
                                                                           ComponentType::Field::text("filled_by", "", "The name of a kept number that says how much of the picture shows, such as health. Empty: all of it"),
                                                                           {"full", 1, .001f, 1000000, false, "The number at which all of it shows"},
                                                                           {"filled", 0, 0, 5, true, "Where it begins. Around: for a round one, use a round picture", "From the left\0From the bottom\0Around, as a clock\0From the right\0From the top\0From the middle to both sides\0"},
+                                                                          {"fade_left",0,0,1,true,"Fade a solid panel to transparent at its left edge"},
                                                                           {"dial_from", 0, -360, 360, false, "With Around: the degrees where it begins. 0: at the top, 90: at the right. A speedometer: -135"},
                                                                           {"dial_wide", 360, -360, 360, false, "With Around: the degrees that it covers when it is full. Below 0: against the clock. A speedometer: 270"}}), Needs::Nothing, make, ".png", true},
+            {"RadialMeter", "Circular HUD gauge. Use a square below a Canvas.",
+             with(60,60,{ComponentType::Field::text("filled_by","health","Kept number to display"),
+                {"value",100,0,1000000,false,"Value when the number is missing"},
+                {"full",100,.001f,1000000,false,"Maximum value"},
+                {"icon",1,0,3,true,"Center symbol","None\0Heart\0Lightning\0Shield\0"},
+                {"segments",1,1,32,true,"Number of sections"},
+                {"warning",.2f,0,1,false,"Fraction that changes the ring color"},
+                ComponentType::Field::color("low",0xff3120,"Low value fill")},{1,.45f,.34f}),Needs::Nothing,make},
+            {"ProgressBar", "A meter driven by a kept number. Add below a Canvas.",
+             with(240,14,{ComponentType::Field::text("filled_by","health","Kept number to display"),
+                {"value",100,0,1000000,false,"Value when the number is missing"},
+                {"full",100,.001f,1000000,false,"Maximum value"},
+                {"direction",0,0,3,true,"Fill direction","Right\0Up\0Left\0Down\0"},
+                {"segments",1,1,100,true,"Number of sections"},{"gap",2,0,100,false,"Space between sections"},
+                {"corner",2,0,100,false,"Corner radius"},{"warning",.2f,0,1,false,"Fraction that changes the fill to the low color"},
+                ComponentType::Field::color("low",0xff654b,"Low value fill"),
+                ComponentType::Field::color("track",0x29333b,"Empty background")},{.22f,.8f,.64f}),Needs::Nothing,make},
+            {"Crosshair", "An aiming mark. Add below a Canvas and use center anchors.",
+             with(28,28,{{"gap",5,0,500,false,"Distance from center to each arm"},
+                         {"thickness",2,.1f,100,false,"Arm thickness"},{"dot",2,0,100,false,"Center dot size. Zero hides it"},
+                         {"outline",1,0,10,false,"Dark border width"}}),Needs::Nothing,make},
             {"Text", "Words. {coins} shows the kept number coins, {coins|coin|coins} the word that belongs to it, {place}{place#|st|nd|rd|th} a place in a race, and {setting.sound%} shows one in percent. Below a Canvas.",
              with(400, 40, {size, {"align", 0, 0, 2, true, "0 left, 1 middle, 2 right"}}), Needs::Nothing, make, "", true},
             {"Button", "Turns a channel on when the player clicks it. In a Canvas with menu on. With a .level file, it goes to that level.",

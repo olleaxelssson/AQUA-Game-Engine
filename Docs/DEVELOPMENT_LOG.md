@@ -3,6 +3,11 @@
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
 <!-- engines -->
+## 2027-01-02 (230) - Reusable gameplay HUD
+
+- [HUD guide and captures](GameplayHUD/README.md). Add Gameplay HUD in the Hierarchy or place RadialMeter, ProgressBar and Crosshair under a Canvas. The preset binds health, stamina and score. Existing levels stay unchanged.
+- D3D12 Studio creation, save, reload, play and export checked with Scripts/TestGameplayHud.ps1. Also inspected an exported copy of Forest.level. The feature suite passed with segmented fill, clamping, ring values, icons and warning colors.
+
 ## 2027-01-02 (228) - Terrain texels and height blending in baked lighting
 
 - Committed four-layer and path work as f8c5fc8 first. Use wrapped mip-zero bilinear terrain samples, variation offsets, alpha or brightness heights and normalized exponential weights. Reuse decoded layer images for each world bake. Live probes retain average colors.

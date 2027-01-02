@@ -117,7 +117,7 @@
                 if (c.kind == Control::Kind::Image)
                     c.settings.values["scroll"] = 0; // To see all of a list.
                 if (const auto by = c.settings.words.find("filled_by"); by != c.settings.words.end() && !by->second.empty())
-                    numbers.try_emplace(by->second, c.of("full") * .6f); // To see where it begins.
+                    numbers.try_emplace(by->second, (c.kind==Control::Kind::ProgressBar || c.kind==Control::Kind::RadialMeter) ? c.of("value") : c.of("full") * .6f); // To see where it begins.
                 if (c.kind == Control::Kind::Slider)
                     numbers[c.settings.text] = c.value;
                 controls.emplace_back(object, &c);
@@ -154,6 +154,7 @@
     static constexpr std::pair<const char*, const char*> gameScreens[]{{"Main menu", "Play, Settings. It shows when the level begins"},
                                                                        {"Pause menu", "Tab, or Back on a gamepad, opens it"},
                                                                        {"Settings screen", "Sound, mouse, view and vibration. A channel opens it"},
+                                                                       {"Gameplay HUD", "Health, stamina, score and a crosshair. Edit each child under the Canvas"},
                                                                        {"Health and score", "The kept numbers health and score, over the game"},
                                                                        {"You win", "A channel opens it, for example of a Switch"},
                                                                        {"Game over", "A channel opens it. This level anew, or quit"},
@@ -187,6 +188,23 @@
             values.insert({{"width", 0}, {"fill_x", 1}});
             put(in, "Button", text, std::move(values), text);
         };
+        if (kind == "Gameplay HUD") {
+            const int hud=put(-1,"Canvas","Gameplay HUD",{});
+            auto meter=[&](const char* name,const char* key,float x,int icon,Color tint,float segments) {
+                const int bar=put(hud,"RadialMeter",name,{{"anchor_x",0},{"anchor_y",1},{"x",x},{"y",-36},
+                    {"red",tint.r},{"green",tint.g},{"blue",tint.b},{"segments",segments},{"icon",float(icon)}});
+                next.objects[bar].components[0].words["filled_by"]=key;
+            };
+            meter("Health","health",38,1,{1,.42f,.31f},10);
+            meter("Stamina","stamina",108,2,{.99f,.8f,.42f},1);
+            const int score=put(hud,"Image","Score panel",{{"anchor_x",1},{"anchor_y",0},{"y",30},{"width",186},{"height",42},
+                {"red",.035f},{"green",.03f},{"blue",.02f},{"opacity",.8f},{"fade_left",1}});
+            put(score,"Text","Score label",{{"width",79},{"height",20},{"x",-7},{"size",14},{"red",.99f},{"green",.84f},{"blue",.57f}},"SCORE");
+            put(score,"Text","Score value",{{"width",82},{"height",32},{"x",18},{"size",24},{"align",2}},"{score}");
+            put(score,"Image","Gold rule",{{"width",2},{"height",20},{"x",69},{"red",.99f},{"green",.81f},{"blue",.49f}});
+            put(hud,"Crosshair","Crosshair",{{"width",18},{"height",18},{"gap",5},{"thickness",1.3f},{"dot",2},{"opacity",.84f}});
+            return 0;
+        }
         if (kind == "Health and score") {
             const int screen = put(-1, "Canvas", "Health and score", {});
             const int list = put(screen, "Image", "List", {{"width", 260}, {"height", 100}, {"anchor_x", 0}, {"anchor_y", 0}, {"x", 20}, {"y", 20}, {"corner", 10}, {"red", .04f}, {"green", .06f}, {"blue", .09f}, {"opacity", .6f}, {"arrange", 1}, {"gap", 6}});

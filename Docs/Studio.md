@@ -4,6 +4,18 @@ Studio is the level editor for [AQUA Engine](../README.md) (Axelsson Quantum Uni
 
 Double-click **AQUA.exe** in D:\Github\Engine. This is the program of Studio. Make a shortcut to it if you want one, but keep the file there: it uses the folders beside it. Studio, exported games and movie capture require Direct3D 12. Earlier renderer preferences are ignored. Re-export existing games to include the new Player and DXIL shaders. Use **BuildAQUA.exe** to rebuild the editor. **BuildEngine.cmd** builds and tests the reusable library independently.
 
+## Gameplay HUD
+
+Right-click below the rows in the Hierarchy. Select **Game screen** and then **Gameplay HUD**. Expand the new Canvas. Select a child to edit it in the Inspector. Drag a control in the viewport to move it. Use the anchors to keep it near a screen edge or in the center.
+
+To build your own HUD, add a Canvas to an empty object. Add child objects. On each child select **Add component**, then **Screens**. Choose **RadialMeter**, **ProgressBar**, **Crosshair**, **Text** or **Image**. Use **Button**, **Slider**, **Toggle** and **Entry** for interactive menus.
+
+- **RadialMeter** shows a kept number as a ring. Select a heart, lightning bolt, shield or no symbol. Use a square in the layout. Set **segments** to one for a continuous arc. The low color takes effect at the warning fraction.
+- **ProgressBar** reads the kept number named in **filled_by**. Use **value** for the preview and fallback. Set **full** to the maximum. Set **direction**, **segments**, **gap**, **corner**, the track and fill colors, and the warning fraction. A warning of 0.2 switches to the low color at 20 percent.
+- **Crosshair** uses the width, height, arm thickness, gap, dot size and outline. Set the dot or outline to zero to hide it. These HUD controls do not take input focus.
+- Enable **fade_left** on a solid Image to fade the panel into the scene. The preset uses this for the score.
+- The preset reads `health`, `stamina` and `score`. It does not change player movement or damage. Add HealthComponent and StaminaComponent to the player if your game does not already supply these numbers. Match the health bar maximum to the health component. Use a Text component with `{score}` for points.
+
 ## Bake Lighting and viewport quality
 
 Open a 3D scene. Select **Bake Lighting** on the toolbar. Wait for the completion message and save the scene. The **Baked scene lighting** and **Baked sector** objects refer to files in the Lighting folder beside the level. Keep the files with the level. Each bake writes separate files so undo and earlier saves still work. Bake again after changes to static geometry, materials, lights or sector placement.

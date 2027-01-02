@@ -9,7 +9,8 @@
 namespace engine {
 // One of those components while it lives.
 struct Control {
-    enum class Kind : uint8_t { Canvas, Image, Text, Button, Slider, Toggle, Entry, Count } kind;
+    enum class Kind : uint8_t { Canvas, Image, Text, Button, Slider, Toggle, Entry, ProgressBar, Crosshair, RadialMeter, Count } kind;
+    bool interactive() const { return kind>=Kind::Button && kind<=Kind::Entry; }
     Component settings; // With a value for every field.
     std::string typed;  // Of an Entry.
     size_t caret = 0;   // Of an Entry: how many bytes are behind the cursor.
@@ -78,7 +79,7 @@ struct ScreenInput {
     float wheel = 0;                                   // Of the mouse, in steps. More than 0 is up.
 };
 struct ScreenShape {
-    enum class Kind : uint8_t { Box, Line, Picture, Text } kind;
+    enum class Kind : uint8_t { Box, Line, Picture, Text, Gauge, Fade } kind;
     float x, y, w, h;
     Color color{1, 1, 1};
     float opacity = 1, size = 0; // Of the letters, of the corners of a box, or the width of a line.

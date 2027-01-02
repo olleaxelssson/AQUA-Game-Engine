@@ -581,6 +581,40 @@ static void screens() {
         CHECK(same(p.w, 400 * scale) && same(p.x * 2 + p.w, w) && same(p.y * 2 + p.h, h) && same(at(score).x + at(score).w, w - 10 * scale))
     }
     page.width = 1280, page.height = 720;
+    {
+        Level hud;
+        control(hud,noParent,{"Canvas"});
+        control(hud,0,{"ProgressBar",{{"width",200},{"height",12},{"segments",4},{"gap",4},{"full",100}}, "", "", {{"filled_by","health"}}});
+        control(hud,0,{"Crosshair",{{"outline",0},{"dot",0}}});
+        hud=saved(hud);
+        Page display(hud);
+        display.parts.keep("health",37.5f);
+        display.look();
+        CHECK(display.shapes.size()==7)
+        CHECK(same(display.shapes[1].w,47) && same(display.shapes[2].w,23.5f))
+        display.parts.keep("health",0);
+        display.look();
+        CHECK(display.shapes.size()==5)
+        display.parts.keep("health",125);
+        display.look();
+        CHECK(display.shapes.size()==9)
+    }
+    {
+        Level hud;
+        control(hud,noParent,{"Canvas"});
+        control(hud,0,{"Image",{{"fade_left",1}}});
+        control(hud,0,{"RadialMeter",{{"icon",2},{"segments",10},{"full",200}}, "", "", {{"filled_by","energy"}}});
+        hud=saved(hud);
+        Page page(hud);
+        page.parts.keep("energy",150);
+        page.look();
+        CHECK(page.shapes.size()==2 && page.shapes[0].kind==ScreenShape::Kind::Fade)
+        const auto ring=page.shapes[1];
+        CHECK(ring.kind==ScreenShape::Kind::Gauge && same(ring.around,.75f) && ring.align==2 && ring.begin==10)
+        page.parts.keep("energy",10);
+        page.look();
+        CHECK(same(page.shapes[1].around,.05f) && page.shapes[1].color.g<ring.color.g)
+    }
     { // A picture shows as much of itself as a kept number says, from its left or from its bottom, and the number can be too large or absent.
         Level hud;
         control(hud, noParent, {"Canvas", {}});
