@@ -2,6 +2,7 @@
 // two bands of spherical harmonics for each point in place of small pictures.
 #include "internal.hpp"
 #include "leaves.hpp"
+#include "pictures.hpp"
 #include <engine/bounce.hpp>
 #include <engine/flat.hpp>
 #include <engine/log.hpp>
@@ -47,19 +48,27 @@ static float patchNoise(float x,float y) {
     return std::lerp(std::lerp(hash(u,v),hash(u+1,v),t),
                      std::lerp(hash(u,v+1),hash(u+1,v+1),t),cubic(y-v));
 }
-static Pixel terrainPixel(const Image& image,float u,float v,bool vary) {
-    auto sample=[&](float x,float y){
+static Pixel terrainPixel(const RoomFiles::LayerImage& texture,float u,float v,bool vary,float lod) {
+    auto bilinear=[&](size_t level,float x,float y){
+        const auto& image=texture.levels[level];
         x=fraction(x)*image.width-.5f;
         y=fraction(y)*image.height-.5f;
         int i=int(std::floor(x)),j=int(std::floor(y));
         auto get=[&](int a,int b) {
             a=a<0?image.width-1:a==image.width?0:a;
             b=b<0?image.height-1:b==image.height?0:b;
-            auto p=image.pixels.data()+4*(size_t(b)*image.width+a);
+            auto p=texture.image.pixels.data()+image.offset+4*(size_t(b)*image.width+a);
             return Pixel{p[0]/255.f,p[1]/255.f,p[2]/255.f,p[3]/255.f};
         };
         return mixPixel(mixPixel(get(i,j),get(i+1,j),x-i),
                         mixPixel(get(i,j+1),get(i+1,j+1),x-i),y-j);
+    };
+    lod=std::clamp(lod,0.f,float(texture.levels.size()-1));
+    auto sample=[&](float x,float y) {
+        const size_t k=size_t(lod);
+        auto a=bilinear(k,x,y);
+        const float f=lod-float(k);
+        return f>0 ? mixPixel(a,bilinear(k+1,x,y),f) : a;
     };
     if(!vary) return sample(u,v);
     float place=patchNoise(u*.35f,v*.35f)*8,at=std::floor(place);
@@ -73,7 +82,17 @@ struct GroundPaint {
     Matrix inverse;
     std::array<Color,4> albedo{0u,0u,0u,0u};
     std::array<const RoomFiles::LayerImage*,4> textures{};
-    Color sample(Vec3 at) const {
+    Vec3 eye{};
+    float slope=0,width=0;
+    std::array<float,4> density{};
+    Color sample(Vec3 at,Vec3 normal) const {
+        float footprint=width;
+        if(slope>0) {
+            const Vec3 delta=eye-at;
+            const float distance=length(delta);
+            const float cosine=std::abs(dot(delta,normal))/std::max(distance,.001f);
+            footprint=slope*distance/std::max(.25f,cosine);
+        }
         const auto local=through(at,inverse);
         const int n=tile->cells;
         auto coord=[&](float v){return std::clamp((v/tile->size+.5f)*n,0.f,float(n));};
@@ -91,7 +110,8 @@ struct GroundPaint {
             if(auto* tex=textures[layer]) {
                 const auto& l=tile->layers[layer];
                 const float copies=tile->size/l.tile;
-                auto pixel=terrainPixel(tex->image,u/n*copies,v/n*copies,l.vary);
+                const float lod=std::log2(std::max(1.f,footprint*density[layer]));
+                auto pixel=terrainPixel(*tex,u/n*copies,v/n*copies,l.vary,lod);
                 if(tile->blend>0) {
                     const float rise=tex->mean[3]<.99f ? pixel[3] :
                         std::min(1.f,.5f*gray(pixel)/std::max(.02f,gray(tex->mean)));
@@ -194,12 +214,15 @@ struct Scenery {
                     } else ground = o.terrain->coarse(256).mesh();
                     GroundPaint field{o.terrain.get()};
                     bx::mtxInverse(field.inverse.m,pose.m);
+                    field.eye=room.eye;
+                    field.slope=room.bake?0:room.pixelSlope;
+                    field.width=room.bake?0:room.pixelWidth;
+                    auto scale=[&](int axis) {
+                        auto* m=field.inverse.m+axis;
+                        return length(Vec3{m[0],m[4],m[8]});
+                    };
                     for(size_t k=0;k<field.albedo.size();++k) {
                         auto& layer=o.terrain->layers[k];
-                        if(!room.bake) {
-                            field.albedo[k]=layer.color*mean(layer.texture);
-                            continue;
-                        }
                         auto it=files.layers.find(layer.texture);
                         if(it==files.layers.end()) {
                             auto sizes=imageSizes(layer.texture);
@@ -209,10 +232,20 @@ struct Scenery {
                             Pixel average{};
                             for(size_t j=0;j<4;++j)
                                 average[j]=float(double(totals[j])/(255.*image.width*image.height));
-                            it=files.layers.emplace(layer.texture,RoomFiles::LayerImage{std::move(image),average}).first;
+                            RoomFiles::LayerImage data{std::move(image),average};
+                            size_t offset=0;
+                            for(int w=data.image.width,h=data.image.height;;w=std::max(w/2,1),h=std::max(h/2,1)) {
+                                data.levels.push_back({w,h,offset});
+                                if(room.bake || (w==1 && h==1)) break;
+                                offset+=size_t(w)*h*4;
+                            }
+                            if(!room.bake) data.image=mipmaps(std::move(data.image),Role::Color);
+                            it=files.layers.emplace(layer.texture,std::move(data)).first;
                         }
                         field.albedo[k]=layer.color;
                         field.textures[k]=&it->second;
+                        const auto& img=it->second.image;
+                        field.density[k]=std::max(img.width*scale(0),img.height*scale(2))/layer.tile;
                     }
                     paint=int(paints.size());
                     paints.push_back(field);
@@ -553,9 +586,9 @@ std::vector<Room> roomsOf(const Level& level, std::span<const Matrix> poses, Vec
 static uint64_t groundState(const Room& room, const Terrain& t, const Matrix& pose, size_t limit) {
     uint64_t state = 14695981039346656037u;
     auto add = [&](auto... values) { ((state = (state ^ std::bit_cast<uint32_t>(values)) * 1099511628211u), ...); };
-    add(t.size,t.cells);
+    add(t.size,t.cells,t.blend);
     for(const auto& layer:t.layers) {
-        add(layer.color.r,layer.color.g,layer.color.b);
+        add(layer.color.r,layer.color.g,layer.color.b,layer.tile,int(layer.vary));
         for(char c:layer.texture) add(int(c));
     }
     auto [low, high, x0, x1, z0, z1] = groundWindow(room,t,pose);
@@ -582,6 +615,7 @@ uint64_t roomState(const Room& room, const Level& level, std::span<const Matrix>
     auto touches = [&](Vec3 at, float reach) {
         return at.x > room.low.x - reach && at.x < room.high.x + reach && at.y > room.low.y - reach && at.y < room.high.y + reach && at.z > room.low.z - reach && at.z < room.high.z + reach;
     };
+    number(room.eye.x,room.eye.y,room.eye.z,room.pixelSlope,room.pixelWidth);
     number(room.low.x, room.low.y, room.low.z, room.high.x, room.high.y, room.high.z, room.spacing, room.mirror, room.strength);
     number(level.sun.x, level.sun.y, level.sun.z, level.sunlight, level.ambient, level.turn);
     color(level.sunColor), color(level.zenith), color(level.horizon), color(level.ground);
@@ -793,7 +827,7 @@ RoomLight lightRoom(const Room& room, const Level& level, std::span<const Matrix
         if (back)
             *back = behind;
         Seen s{from + way * hit.distance, behind ? -hit.of->normal : hit.of->normal, of.glow, of.base * (1 / pi)};
-        if(of.paint>=0) s.base=scene.paints[of.paint].sample(s.at)*(1/pi);
+        if(of.paint>=0) s.base=scene.paints[of.paint].sample(s.at,s.normal)*(1/pi);
         s.first += direct(s.at, s.normal) * s.base;
         s.first = s.first * left + green, s.base = s.base * left;
         s.open = scene.leaves.through(s.at + s.normal * .1f, unit(s.normal + Vec3{0, 1.01f, 0}), INFINITY);

@@ -14,6 +14,8 @@ struct Room {
     float strength;
     bool outdoors = false; // The box goes along with the camera, and its edge is soft.
     bool bake = false;
+    Vec3 eye{};
+    float pixelSlope=0, pixelWidth=0; // Perspective metres per metre, or orthographic metres per pixel.
 };
 constexpr size_t mostRooms = 4, naturalRoom = SIZE_MAX; // naturalRoom: the object of the box that PostSettings::natural makes.
 // The nearest, at most mostRooms, and then the one of PostSettings::natural. follow: what boxes outdoors go along with, or the eye.
@@ -42,7 +44,12 @@ struct RoomFiles { // What was read, for the next time.
     std::map<std::string, PlantShape> plants;
     std::map<std::string, std::vector<LitVertex>> meshes;
     std::map<std::string, Color> means;
-    struct LayerImage { Image image; std::array<float,4> mean; };
+    struct LayerImage {
+        Image image;
+        std::array<float,4> mean;
+        struct Mip { int width,height; size_t offset; };
+        std::vector<Mip> levels;
+    };
     std::map<std::string,LayerImage> layers; // Shared across sectors of one bake.
 };
 // plantLimit: as Lighting::plantLimit.

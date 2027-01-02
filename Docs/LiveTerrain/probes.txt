@@ -1,0 +1,5 @@
+sectors 7 objects 4302 exact 0 lively 1
+live height, ms, textures, bytes, coefficients, changed 1080 2967.57 4 89478480 62208 0
+live height, ms, textures, bytes, coefficients, changed 1080 841.548 4 89478480 62208 0
+live height, ms, textures, bytes, coefficients, changed 1440 848.369 4 89478480 62208 60683
+live height, ms, textures, bytes, coefficients, changed 2160 838.552 4 89478480 62208 61000

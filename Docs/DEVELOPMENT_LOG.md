@@ -8,6 +8,12 @@ Newest entry first. Each entry states what changed, how it was verified, and wha
 - [HUD guide and captures](GameplayHUD/README.md). Add Gameplay HUD in the Hierarchy or place RadialMeter, ProgressBar and Crosshair under a Canvas. The preset binds health, stamina and score. Existing levels stay unchanged.
 - D3D12 Studio creation, save, reload, play and export checked with Scripts/TestGameplayHud.ps1. Also inspected an exported copy of Forest.level. The feature suite passed with segmented fill, clamping, ring values, icons and warning colors.
 
+## 2027-01-02 (229) - Camera-filtered terrain lighting in live probes
+
+- Committed baked texel sampling as 1fce979 first. Live probes now filter terrain color and height using camera footprint estimates and cached color mips. Baked volumes remain unchanged.
+- [Saint Barth report](LiveTerrain/README.md) and [viewer](LiveTerrain/index.html). Same baked copy for both executables. Median D3D12 deltas were +0.106, +0.024 and +0.070 ms. Little visible change. Full live solves in the separate CPU check took 2.97 s cold and about 0.84 s warm. Four image pyramids used 85.33 MiB.
+- D3D12 regression and Studio bake, reopen and export passed. Repeat 1080p solver output was stable. Both higher resolutions changed the probe coefficients. CPU refresh latency remains a limitation.
+
 ## 2027-01-02 (228) - Terrain texels and height blending in baked lighting
 
 - Committed four-layer and path work as f8c5fc8 first. Use wrapped mip-zero bilinear terrain samples, variation offsets, alpha or brightness heights and normalized exponential weights. Reuse decoded layer images for each world bake. Live probes retain average colors.

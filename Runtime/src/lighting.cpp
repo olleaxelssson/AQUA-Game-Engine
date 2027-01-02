@@ -433,7 +433,7 @@ struct Lighting::Data : Kept {
     uint64_t roomsRead = 0;     // Another number when a file changed.
     uint64_t roomsMade = 0;
     unsigned roomTurn = 0;
-    void updateRooms(const Level& level, std::span<const Matrix> poses, const Camera& cam) {
+    void updateRooms(const Level& level, std::span<const Matrix> poses, const Camera& cam, int renderHeight) {
         const auto now = std::chrono::steady_clock::now();
         if (roomJob.valid() && roomJob.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
             try {
@@ -446,7 +446,19 @@ struct Lighting::Data : Kept {
         }
         if (!current && !plain)
             walker = cam.eye;
-        const auto nearRooms = roomsOf(level, poses, cam.eye, walker);
+        auto nearRooms = roomsOf(level, poses, cam.eye, walker);
+        for(auto& room:nearRooms) {
+            room.eye=cam.eye;
+            if(cam.ortho>0) room.pixelWidth=cam.ortho/std::max(1,renderHeight);
+            else room.pixelSlope=2*std::tan(bx::toRad(cam.fov)*.5f)/std::max(1,renderHeight);
+            // Reuse the last camera anchor across small movements. Keep the
+            // previous result visible while the normal worker refreshes it.
+            if(auto it=litRooms.find(room.object);it!=litRooms.end()) {
+                const auto& old=it->second.of;
+                if(cam.ortho>0 || length(old.eye-cam.eye)<std::max(1.f,.5f*room.spacing))
+                    room.eye=old.eye;
+            }
+        }
         // Keep only nearby atlases and a short grace period for boundary crossings.
         if (litRooms.size() > 2 * mostRooms)
             std::erase_if(litRooms, [&](const auto& entry) {
@@ -479,6 +491,14 @@ struct Lighting::Data : Kept {
                     grounds = it->second.grounds;
                 return state ^ std::hash<std::string>{}(envKey) ^ roomsRead;
             };
+            // Refresh projection changes without waiting for the periodic scene scan.
+            if(!next) for(const auto& r:nearRooms) {
+                const auto& old=litRooms.at(r.object).of;
+                if((old.pixelSlope!=r.pixelSlope || old.pixelWidth!=r.pixelWidth) && bakedPath(r).empty()) {
+                    next=&r;
+                    break;
+                }
+            }
             if (next)
                 state = stateOf(*next);
             else if (++roomTurn % 8 == 0) { // It looks at all objects, so not in each picture.
@@ -1890,7 +1910,7 @@ struct Lighting::Data : Kept {
         placeLamps(far, cam, cameraVP, homogeneous);
         blockLights(cam, view, float(width) / height);
         if (far)
-            updateRooms(level, poses, cam);
+            updateRooms(level, poses, cam, height);
         // Pixels one meter fills at 1 m. A flat view shows all as large as at its target.
         const float perMeter = cam.ortho > 0 ? height * length(cam.target - cam.eye) / cam.ortho : height / (2 * std::tan(bx::toRad(cam.fov) / 2));
         const Sides camera(cameraVP, homogeneous);

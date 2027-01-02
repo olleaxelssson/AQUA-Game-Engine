@@ -128,6 +128,30 @@ int main(int argc, char** argv) {
             print("sectors",sectors.size(),"objects",level.objects.size(),"exact",level.look.exact,"lively",level.look.lively);
         }
         auto poses=level.matrices();
+        if(route=="probes") {
+            Camera camera{.eye={178,3.2f,60},.target={215,3,20},.farPlane=4200};
+            auto rooms=roomsOf(level,poses,camera.eye);
+            auto it=std::ranges::find(rooms,naturalRoom,&Room::object);
+            CHECK(it!=rooms.end());
+            auto sky=buildEnvironment(level.environment,level.zenith,level.horizon,level.ground,level.turn);
+            RoomFiles files;
+            std::vector<float> last;
+            for(int height:{1080,1080,1440,2160}) {
+                auto room=*it;
+                room.eye=camera.eye;
+                room.pixelSlope=2*std::tan(camera.fov*3.14159265f/360)/height;
+                auto start=std::chrono::steady_clock::now();
+                auto result=lightRoom(room,level,poses,level.lights,sky,files);
+                auto ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
+                size_t changed=0,bytes=0;
+                for(size_t k=0;k<last.size();++k) changed+=std::abs(last[k]-result.points[k])>1.e-6f;
+                for(auto& [key,layer]:files.layers) bytes+=layer.image.pixels.size();
+                print("live height, ms, textures, bytes, coefficients, changed",height,ms,files.layers.size(),bytes,result.points.size(),changed);
+                CHECK(!files.layers.empty() && (last.empty() || (height==1080 ? !changed : changed>0)));
+                last=std::move(result.points);
+            }
+            return;
+        }
         Jobs jobs;
         int block=0;
         for(char version:std::string(argv[6])){

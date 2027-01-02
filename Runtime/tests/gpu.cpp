@@ -1596,7 +1596,7 @@ void Tests::bounces() {
         land->blend=0;
         // Two images have identical histograms. Only the location of the
         // bright texels changes. A per-image mean cannot distinguish them.
-        auto bands=[&](bool reverse,float blend) {
+        auto stripeTexture=[&](bool reverse,float blend) {
             auto path=folder/(reverse?"ends.png":"center.png");
             Image image{8,1,{}};
             for(int j=0;j<8;++j) {
@@ -1607,6 +1607,10 @@ void Tests::bounces() {
             land->layers[3].tile=16;
             land->layers[3].texture=path.string();
             land->blend=blend;
+            return path;
+        };
+        auto bands=[&](bool reverse,float blend) {
+            auto path=stripeTexture(reverse,blend);
             double value=amount();
             fs::remove(path);
             return value;
@@ -1614,6 +1618,27 @@ void Tests::bounces() {
         const double middle=bands(false,0),ends=bands(true,0),raised=bands(false,1);
         print("alpha low/high, center, ends, brightness blend",lowRed,highRed,middle,ends,raised);
         CHECK(std::abs(middle-ends)>1 && std::abs(raised-middle)>1);
+        // A live probe must see the actual pattern nearby and converge to
+        // the same color mip far away, independently of stripe placement.
+        Room live{naturalRoom,{-3,-2,-3},{3,3,3},2,false,1,true};
+        auto skyLight=buildEnvironment(wall.environment,wall.zenith,wall.horizon,wall.ground,wall.turn);
+        RoomFiles liveFiles;
+        auto livePattern=[&](bool reverse,float slope,float width,float blend) {
+            auto path=stripeTexture(reverse,blend);
+            live.eye={0,6,0};
+            live.pixelSlope=slope;
+            live.pixelWidth=width;
+            auto data=lightRoom(live,wall,wall.matrices(),wall.lights,skyLight,liveFiles);
+            fs::remove(path);
+            return data.points;
+        };
+        auto nearPattern=livePattern(false,.001f,0,0);
+        CHECK(nearPattern!=livePattern(true,.001f,0,0));
+        CHECK(nearPattern!=livePattern(false,.001f,0,1));
+        auto farPattern=livePattern(false,4,0,0);
+        CHECK(farPattern==livePattern(true,4,0,0));
+        CHECK(farPattern==livePattern(false,0,16,0));
+        CHECK(liveFiles.layers.at((folder/"center.png").string()).levels.size()==4);
         // No model asset. The neighboring road is generated from child points.
         wall.objects.clear();
         wall.objects.resize(4);
