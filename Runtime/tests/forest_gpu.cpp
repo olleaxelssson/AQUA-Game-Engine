@@ -2,6 +2,7 @@
 #include "window.hpp"
 #include <engine/math.hpp>
 #include <engine/world.hpp>
+#include <engine/bounce.hpp>
 #include <thread>
 #include <algorithm>
 #include <chrono>
@@ -17,6 +18,16 @@ int main(int argc, char** argv) {
     const std::string route=argc>9?argv[9]:"moving";
     const fs::path out=argv[4];
     fs::create_directories(out);
+    if (route == "bake" && island) {
+        auto level = Level::load(argv[8]);
+        auto start = std::chrono::steady_clock::now();
+        auto path = fs::absolute(out) / ("Scene-" + std::to_string(start.time_since_epoch().count()) + ".aqualight");
+        auto volumes = bakeWorldLighting(level, path.string());
+        print("volumes", volumes.size(), "seconds", std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count());
+        applyWorldLighting(level, std::move(volumes));
+        level.save(out/"Baked.level");
+        return 0;
+    }
     std::ofstream csv(out/"frames.csv");
     csv<<"block,version,width,frame,gpu_ms,draws,triangles\n";
     return withGraphics(argv[1],[&]{

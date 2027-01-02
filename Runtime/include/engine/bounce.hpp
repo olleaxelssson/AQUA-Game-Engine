@@ -13,6 +13,7 @@ struct Room {
     bool mirror;   // Smooth things show the room.
     float strength;
     bool outdoors = false; // The box goes along with the camera, and its edge is soft.
+    bool bake = false;
 };
 constexpr size_t mostRooms = 4, naturalRoom = SIZE_MAX; // naturalRoom: the object of the box that PostSettings::natural makes.
 // The nearest, at most mostRooms, and then the one of PostSettings::natural. follow: what boxes outdoors go along with, or the eye.
@@ -25,6 +26,9 @@ struct RoomLight {
     // For each point: how far a wall is on the way to the next one, in parts of that way. To less x, y and z, and to more. 1: none.
     std::vector<float> walls;
     std::vector<float> sees; // For each point: 1 when it sees the middle, so that the mirror is right there. Of naturalRoom: 1 when walls make a corner near it.
+    // Six orthographic charts, two depth extremes for each axis.
+    static constexpr int side = 128, charts = 6;
+    std::vector<float> atlas; // RGB irradiance and normalized receiver depth.
     std::vector<float> mirror; // rgb, seen from the middle, with the directions of Environment. Empty: none.
 };
 struct PlantShape { // The surface of a model that plants show, in up to 10 parts along its longest side.
@@ -49,6 +53,8 @@ struct GroundState { // Of one terrain near a room. It takes a while, so it is k
 };
 // A number that changes when the light in the room can change. known: by the object, for the next time with the same room.
 uint64_t roomState(const Room& room, const Level& level, std::span<const Matrix> poses, std::span<const Light> lights, size_t plantLimit = Terrain::mostPlants, std::map<size_t, GroundState>* known = nullptr);
+std::vector<Object> bakeWorldLighting(const Level& level, const std::string& path);
+void applyWorldLighting(Level& level, std::vector<Object> volumes);
 Object bakeSceneLight(const Level& level, const std::string& path);
 RoomLight readSceneLight(const std::string& path);
 } // namespace engine

@@ -1491,6 +1491,11 @@ void Tests::bounces() {
         auto grid = readSceneLight(loaded.objects.back().components.at(0).file);
         CHECK(grid.size[0] == 8 && grid.size[1] == 7 && grid.size[2] == 8);
         CHECK(grid.points.size() == 8*7*8*12);
+        CHECK(grid.atlas.size() == 6*128*128*4);
+        size_t covered = 0;
+        for (size_t t = 3; t < grid.atlas.size(); t += 4)
+            covered += grid.atlas[t] >= 0 && grid.atlas[t] <= 1;
+        CHECK(covered > 1000 && covered < grid.atlas.size()/4);
         // Saint Barth spans seven 2048 m terrain tiles plus the probe margin.
         auto& volume = loaded.objects.back();
         volume.transform.scale.x = 14338;

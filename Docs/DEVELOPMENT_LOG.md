@@ -3,6 +3,12 @@
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
 <!-- engines -->
+## 2027-01-02 (224) - Sector probes and projected irradiance maps
+
+- Committed the 10 km bake fix first as 4183032. Bake Lighting now processes direct Region files, stores the volumes on the parent scene, and computes adaptive sector grids plus six depth-tested lightmaps for volumes up to 512 m. Older files remain readable.
+- [Saint Barth report](SaintBarthLighting/README.md) and [frame viewer](SaintBarthLighting/index.html). Copy of the island plus 148 sectors baked in 85.87 seconds. Sector borders and hidden projection layers remain limitations. The median of three run medians increased by 0.37, 0.12 and 0.82 ms at 1080p, 1440p and 4K. Timing variation was large.
+- D3D12 renderer tests and Studio bake, reload and export passed. The full island was baked through the benchmark tool using the shared bake functions. The Studio workflow test used a small project.
+
 ## 2027-01-02 (223) - Saint Barth lighting bake test
 
 - After a84b7f9, tested D3D12 Studio on copies of the island and sector 128 0. The island produced a grid but failed validation. Allow non-casting, nonphysical baked RoomLight volumes to span multiple terrain tiles. Keep the ordinary object limits. The gpu-d3d12 test passed with a 14,338 m regression case.

@@ -366,6 +366,38 @@ vec3 irradiance(vec3 n){
     return u_sh[0].rgb+u_sh[1].rgb*n.y+u_sh[2].rgb*n.z+u_sh[3].rgb*n.x+u_sh[4].rgb*(n.x*n.y)+u_sh[5].rgb*(n.y*n.z)
           +u_sh[6].rgb*(3.0*n.z*n.z-1.0)+u_sh[7].rgb*(n.x*n.z)+u_sh[8].rgb*(n.x*n.x-n.y*n.y);
 }
+// Baked diffuse irradiance. Six planar charts are stored as pairs of
+// 128 x 64 pages after the directional grid. Reject taps on another layer.
+vec3 lightmapAt(vec3 world,vec3 n,vec3 fallback){
+    for(int i=0;i<5;i++){
+        if(float(i)>=u_rooms.x) break;
+        float start=u_roomGrid[i].w;
+        if(start<0.5) continue;
+        vec3 span=u_roomHigh[i].xyz-u_roomLow[i].xyz;
+        vec3 p=(world-u_roomLow[i].xyz)/span;
+        if(any(lessThan(p,vec3_splat(0.0)))||any(greaterThan(p,vec3_splat(1.0)))) continue;
+        vec3 a=abs(n);
+        int axis=a.x>a.y&&a.x>a.z?0:a.y>a.z?1:2;
+        int face=axis*2+(n[axis]>0.0?1:0);
+        vec2 st=(axis==0?p.yz:axis==1?p.zx:p.xy)*128.0-0.5;
+        vec2 lo=floor(st),f=st-lo;
+        vec3 rgb=vec3_splat(0.0);
+        float weight=0.0;
+        for(int j=0;j<4;j++){
+            vec2 k=vec2(float(j%2),float(j/2));
+            ivec2 pos=ivec2(clamp(lo+k,vec2_splat(0.0),vec2_splat(127.0)));
+            vec4 value=texelFetch(s_rooms,ivec3(pos.x,pos.y%64,int(start)+face*2+pos.y/64),0);
+            float delta=abs(value.w-p[axis])*span[axis];
+            vec2 w=mix(1.0-f,f,k);
+            float valid=step(0.0,value.w)*(1.0-smoothstep(0.08,0.42,delta));
+            rgb+=value.rgb*(w.x*w.y*valid);
+            weight+=w.x*w.y*valid;
+        }
+        // Keep local probe lighting on disocclusions and at thin edges.
+        if(weight>0.01) return mix(fallback,rgb/weight,0.78*smoothstep(0.0,0.8,weight));
+    }
+    return fallback;
+}
 // Changes the light from around to that of the room, and gives how much it is in one.
 float inRoom(vec3 world,vec3 n,vec3 back,float rough,inout vec3 light,inout vec3 mirror){
     vec3 p=world+n*0.1;
@@ -1233,6 +1265,9 @@ void main(){
     }
 #endif
     vec3 specular=mirror*(f0*ab.x+ab.y);
+#if !defined(WATER) && !defined(GLASS) && !defined(IMPOSTOR) && !defined(FUR)
+    BRANCH if(u_rooms.z>0.5) around=lightmapAt(world,n,around);
+#endif
     vec3 diffuse=around*base*(1.0-metal)/3.141593;
     vec3 ambient=(diffuse+specular*strength)*ao*texture2D(s_ao,gl_FragCoord.xy*u_viewTexel.xy).r;
 #ifdef MORE

@@ -634,7 +634,7 @@
         d->AddText({b.x - keys - 8 * s, y}, ui::GetColorU32(rgb(0x6b7a8c)), keyFor("find").c_str());
         return hit;
     }
-    std::future<Object> baking;
+    std::future<std::vector<Object>> baking;
     fs::path bakeSource;
     uint64_t bakeRevision = 0;
     void lightingTools() {
@@ -644,12 +644,7 @@
                 if (bakeSource != fs::absolute(file) || revision != bakeRevision)
                     throw std::runtime_error("Scene changed during bake. Bake again for the current scene.");
                 auto next = level;
-                auto it = std::ranges::find_if(next.objects, [](const Object& o) {
-                    const auto* c = findComponent(o, "RoomLight");
-                    return c && c->file.ends_with(".aqualight") && o.name == "Baked scene lighting";
-                });
-                if (it == next.objects.end()) next.objects.push_back(std::move(volume));
-                else *it = std::move(volume);
+                applyWorldLighting(next, std::move(volume));
                 next.validate();
                 replace(std::move(next), selected);
                 message = "Lighting baked. Save the scene to keep it. Bake again after static lighting changes.";
@@ -667,14 +662,14 @@
                 fs::create_directories(folder);
                 auto path = folder / (bakeSource.stem().string() + "-" + std::to_string(std::chrono::system_clock::now().time_since_epoch().count()) + ".aqualight");
                 baking = std::async(std::launch::async, [scene = level, path] {
-                    return bakeSceneLight(scene, path.string());
+                    return bakeWorldLighting(scene, path.string());
                 });
-                message = "Baking static indirect light across the scene...";
+                message = "Baking lightmaps and probes for the scene and its sectors...";
             } catch (const std::exception& e) { message = e.what(); }
         }
         check.mark("Bake Lighting");
         ui::EndDisabled();
-        ui::SetItemTooltip("Trace indirect light for the static scene. Save after baking. Undo restores the previous bake.");
+        ui::SetItemTooltip("Bake lightmaps and probes for this level and linked sectors. Save after baking. Undo restores the previous bake.");
         ui::SameLine();
         const auto& scale = graphicsOptions[std::size(graphicsOptions)-1];
         if (flatButton((std::string("STAA ") + scale.levels[graphics.size] + "###temporalScale").c_str()))

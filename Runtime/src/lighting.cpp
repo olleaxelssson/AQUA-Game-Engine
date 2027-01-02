@@ -429,6 +429,7 @@ struct Lighting::Data : Kept {
     std::vector<std::pair<size_t, uint64_t>> roomsIn; // What is in the texture.
     float roomLow[mostRooms + 1][4]{}, roomHigh[mostRooms + 1][4]{}, roomGrid[mostRooms + 1][4]{}, roomSlices = 1;
     std::optional<Vec3> walker; // The eye of the player. Boxes outdoors go along with it, and not with monitors and water. shortcut: also not with the other players of a split screen.
+    bool mappedRooms = false;
     uint64_t roomsRead = 0;     // Another number when a file changed.
     uint64_t roomsMade = 0;
     unsigned roomTurn = 0;
@@ -446,6 +447,12 @@ struct Lighting::Data : Kept {
         if (!current && !plain)
             walker = cam.eye;
         const auto nearRooms = roomsOf(level, poses, cam.eye, walker);
+        // Keep only nearby atlases and a short grace period for boundary crossings.
+        if (litRooms.size() > 2 * mostRooms)
+            std::erase_if(litRooms, [&](const auto& entry) {
+                return !entry.second.light.atlas.empty() &&
+                       std::ranges::none_of(nearRooms, [&](const Room& r){ return r.object == entry.first; });
+            });
         auto same = [](const Room& a, const Room& b) { return length(a.low - b.low) + length(a.high - b.high) < .01f; };
         for (auto& r : nearRooms)
             if (auto it = litRooms.find(r.object); it != litRooms.end() && !same(it->second.of, r) && !(r.outdoors && it->second.of.outdoors)) // That one stays until the next is ready.
@@ -453,7 +460,7 @@ struct Lighting::Data : Kept {
         if (jobs && !nearRooms.empty() && !roomJob.valid() && !(envJob.valid() && !envMade)) {
             const Room* next = nullptr;
             for (auto& r : nearRooms)
-                if (auto it = litRooms.find(r.object); !next && (it == litRooms.end() || !same(it->second.of, r)))
+                if (auto it = litRooms.find(r.object); !next && (it == litRooms.end() || it->second.light.points.empty() || !same(it->second.of, r)))
                     next = &r;
             uint64_t state = 0;
             std::map<size_t, GroundState> grounds;
@@ -480,26 +487,37 @@ struct Lighting::Data : Kept {
                 if (now - known.when > std::chrono::milliseconds(500) && (state = stateOf(r)) != known.state)
                     next = &r;
             }
-            if (next)
-                roomJob = jobs->run([room = *next, baked = bakedPath(*next), state, level = level, places = std::vector<Matrix>(poses.begin(), poses.end()), lamps = lights, sky = envMade, files = roomFiles, limit = plantLimit, grounds] {
-                    static const Environment plain{{{1, 1, {.237f, .237f, .237f, 1}}}, {{.746f, .746f, .746f}}}; // As flatLighting.
-                    if (!baked.empty()) {
+            if (next) {
+                auto path = bakedPath(*next);
+                auto previous = litRooms.find(next->object);
+                if (!path.empty() && previous != litRooms.end() && previous->second.state == state && previous->second.light.points.empty())
+                    path.clear(); // A failed read gets a live replacement.
+                if (!path.empty()) {
+                    // A disk read needs no copy of the scene or terrain.
+                    roomJob = jobs->run([room = *next, path, state] {
                         try {
-                            return LitRoom{room, readSceneLight(baked), state, 0, grounds};
+                            return LitRoom{room, readSceneLight(path), state};
                         } catch (const std::exception& e) {
-                            warn("assets", "Using live lighting for {}: {}", baked, e.what());
+                            warn("assets", "Using live lighting for {}: {}", path, e.what());
+                            return LitRoom{room, {}, state};
                         }
-                    }
-                    return LitRoom{room, lightRoom(room, level, places, lamps, sky ? *sky : plain, *files, limit), state, 0, grounds};
-                });
+                    });
+                } else {
+                    roomJob = jobs->run([room = *next, state, level = level, places = std::vector<Matrix>(poses.begin(), poses.end()), lamps = lights, sky = envMade, files = roomFiles, limit = plantLimit, grounds] {
+                        static const Environment plain{{{1, 1, {.237f, .237f, .237f, 1}}}, {{.746f, .746f, .746f}}};
+                        return LitRoom{room, lightRoom(room, level, places, lamps, sky ? *sky : plain, *files, limit), state, 0, grounds};
+                    });
+                }
+            }
         }
         std::vector<std::pair<size_t, uint64_t>> wanted;
         for (auto& r : nearRooms)
-            if (auto it = litRooms.find(r.object); it != litRooms.end())
+            if (auto it = litRooms.find(r.object); it != litRooms.end() && !it->second.light.points.empty())
                 wanted.push_back({r.object, it->second.made});
         if (wanted == roomsIn)
             return;
         roomsIn = std::move(wanted);
+        mappedRooms = false;
         constexpr int w = RoomLight::wide + 2, h = RoomLight::tall;
         std::vector<uint16_t> texels;
         size_t slice = 0;
@@ -513,7 +531,8 @@ struct Lighting::Data : Kept {
             const float low[]{room.low.x, room.low.y, room.low.z, float(slice)}, high[]{room.high.x, room.high.y, room.high.z, room.object == naturalRoom ? 3.f : room.outdoors ? 2.f : light.mirror.empty() ? 0.f : 1.f}, grid[]{float(nx), float(ny), float(nz), 0};
             std::copy(low, low + 4, roomLow[k]), std::copy(high, high + 4, roomHigh[k]), std::copy(grid, grid + 4, roomGrid[k]);
             const size_t blurs = light.mirror.empty() ? 0 : RoomLight::blurs;
-            texels.resize((slice + nz + blurs) * w * h * 4);
+            const size_t pages = light.atlas.size() / (w*h*4);
+            texels.resize((slice + nz + blurs + pages) * w * h * 4);
             for (size_t i = 0; i < nx * ny * nz; i++)
                 for (size_t color = 0; color < 3; color++)
                     put(i % nx + color * nx, i / nx % ny, slice + i / nx / ny, &light.points[(i * 3 + color) * 4], 4);
@@ -524,6 +543,13 @@ struct Lighting::Data : Kept {
                     put(i % nx + (3 + side) * nx, i / nx % ny, slice + i / nx / ny, v, 4);
                 }
             slice += nz;
+            if (pages) {
+                mappedRooms = true;
+                roomGrid[k][3] = float(slice);
+                for (size_t t = 0; t < light.atlas.size(); ++t)
+                    texels[slice*w*h*4 + t] = bx::halfFromFloat(light.atlas[t]);
+                slice += pages;
+            }
             for (size_t blur = 0; blur < blurs; blur++, slice++)
                 for (size_t y = 0; y < h; y++)
                     for (size_t x = 0; x < w; x++) // The first and the last column are of the other side.
@@ -5464,7 +5490,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
         bgfx::setTexture(13, bindings.s_lamps, lamps ? bgfx::getTexture(d.lampShadow) : d.images.at(""));
         bgfx::setUniform(bindings.u_sh, d.sh, 9);
         bgfx::setTexture(15, bindings.s_rooms, d.rooms);
-        set4(bindings.u_rooms, linear ? float(d.roomsIn.size()) : 0.f, d.roomSlices, 0, 0);
+        set4(bindings.u_rooms, linear ? float(d.roomsIn.size()) : 0.f, d.roomSlices, linear && d.mappedRooms ? 1.f : 0.f, 0);
         if (linear && !d.roomsIn.empty()) {
             const auto count = uint16_t(d.roomsIn.size());
             bgfx::setUniform(bindings.u_roomLow, d.roomLow, count);

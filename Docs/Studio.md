@@ -6,9 +6,11 @@ Double-click **AQUA.exe** in D:\Github\Engine. This is the program of Studio. Ma
 
 ## Bake Lighting and viewport quality
 
-Open a 3D scene. Select **Bake Lighting** on the toolbar. Wait for the bake to finish, then save the scene. The **Baked scene lighting** object refers to a file in the Lighting folder beside the level. Keep this file with the level. Undo restores the previous object. Each bake writes a separate file so earlier saves can still load.
+Open a 3D scene. Select **Bake Lighting** on the toolbar. Wait for the completion message and save the scene. The **Baked scene lighting** and **Baked sector** objects refer to files in the Lighting folder beside the level. Keep the files with the level. Each bake writes separate files so undo and earlier saves still work. Bake again after changes to static geometry, materials, lights or sector placement.
 
-The bake uses a volume of directional light probes for indirect diffuse light. Static shadow casters set its bounds. The grid uses one metre spacing where possible, up to 24 Ã— 12 Ã— 24 cells. Large outdoor scenes have coarser spacing. Only loaded geometry participates. Direct lighting and shadows stay live. Bake again after you change static geometry, materials or lighting. The renderer can use up to four nearby RoomLight volumes at once, including this one.
+AQUA bakes the current level and each directly linked Region with visible static receivers. Each sector uses its own lights and static geometry. Objects in adjacent sectors do not contribute across borders. Studio records the result on the parent scene and keeps the source sectors intact. The game selects up to four nearby volumes plus the automatic local volume.
+
+Probe spacing depends on the number of static receivers and the horizontal extent of each region. Grids have at most 24 × 12 × 24 cells. Volumes up to 512 metres across also get six 128 × 128 orthographic lightmaps. Each covered texel stores indirect diffuse irradiance and receiver depth. Hidden layers, gaps and larger volumes use probes. Direct lights and shadows stay live. Older probe files still load.
 
 Enable **Spatio-Temporal Anti-Aliasing** in the scene settings for native resolution. It runs automatically below native resolution. Use **STAA** on the toolbar to select a temporal render scale. The scale applies to both dimensions of the perspective view. A 67% scale draws about 45% of the pixels and reconstructs the full output over several frames. At 33%, thin details can disappear in motion. Choose **100%** for native resolution. Use the project's graphics settings for game defaults.
 

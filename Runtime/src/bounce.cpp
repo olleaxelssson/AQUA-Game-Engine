@@ -653,7 +653,7 @@ RoomLight lightRoom(const Room& room, const Level& level, std::span<const Matrix
         float open = 1;
     };
     std::vector<Seen> seen(count * rays);
-    std::vector<bool> stuck(count);
+    std::vector<uint8_t> stuck(count);
     auto look = [&](Vec3 from, Vec3 way, bool* back = nullptr) {
         const auto hit = scene.cast(from, way);
         Color green{0, 0, 0};
@@ -670,14 +670,18 @@ RoomLight lightRoom(const Room& room, const Level& level, std::span<const Matrix
         s.open = scene.leaves.through(s.at + s.normal * .1f, unit(s.normal + Vec3{0, 1.01f, 0}), INFINITY);
         return s;
     };
-    for (size_t i = 0; i < count; i++) {
-        int backs = 0;
-        for (size_t k = 0; k < rays; k++) {
-            bool back = false;
-            seen[i * rays + k] = look(place(i), ways[k], &back), backs += back;
+    // Split whole probes between workers. A byte per probe avoids shared bit writes.
+    inParts(count * rays, [&](size_t begin, size_t end) {
+        for (size_t i = begin / rays; i < end / rays; ++i) {
+            int backs = 0;
+            for (size_t k = 0; k < rays; ++k) {
+                bool back = false;
+                seen[i * rays + k] = look(place(i), ways[k], &back);
+                backs += back;
+            }
+            stuck[i] = backs > rays * 3 / 5; // Inside of something.
         }
-        stuck[i] = backs > rays * 3 / 5; // Inside of something.
-    }
+    });
     std::vector<float> signs(scene.shining.empty() ? 0 : count * 12);
     for (size_t i = 0; i < count && !signs.empty(); i++)
         for (auto& s : scene.shining) {
@@ -752,6 +756,46 @@ RoomLight lightRoom(const Room& room, const Level& level, std::span<const Matrix
         out.points = std::move(next);
         if (maxError <= brightest / 256)
             break;
+    }
+    // Orthographic texel charts share the room transform, so repeated material
+    // UVs and instanced meshes never alias each other's irradiance. Each ray
+    // records the actual receiver depth. Hidden layers fall back to probes.
+    if (room.bake && std::max({size.x,size.y,size.z}) <= 512) {
+        constexpr int side = RoomLight::side;
+        constexpr size_t pixels = side*side*RoomLight::charts;
+        out.atlas.assign(pixels*4, 0.f);
+        inParts(pixels, [&](size_t begin, size_t end) {
+            for (size_t t = begin; t < end; ++t) {
+                const int face = int(t / (side*side)), axis = face / 2;
+                const int u = (axis+1)%3, v = (axis+2)%3;
+                Vec3 origin = room.low, ray{};
+                (&origin.x)[u] += (float(t%side)+.5f)*(&size.x)[u]/side;
+                (&origin.x)[v] += (float(t/side%side)+.5f)*(&size.x)[v]/side;
+                if (face%2) (&origin.x)[axis] += (&size.x)[axis];
+                (&ray.x)[axis] = face%2 ? -1.f : 1.f;
+                const auto hit = scene.cast(origin,ray);
+                out.atlas[t*4+3] = -1.f;
+                if (!hit.of || dot(hit.of->normal,ray) > -.54f) continue;
+                Vec3 n = hit.of->normal, p = origin + ray*hit.distance;
+                const Vec3 tangent = unit(cross(n,std::abs(n.y)<.9f ? Vec3{0,1,0}:Vec3{1,0,0}));
+                const Vec3 bitangent = cross(n,tangent);
+                Color incident{0,0,0};
+                constexpr int samples = 16;
+                for (int k = 0; k < samples; ++k) {
+                    const float r2 = (float(k)+.5f)/samples, angle = float(k)*2.39996323f;
+                    Vec3 d = n*std::sqrt(1-r2) + (tangent*std::cos(angle)+bitangent*std::sin(angle))*std::sqrt(r2);
+                    auto sample = look(p+n*.012f, d);
+                    incident += sample.first;
+                    if (sample.base.r+sample.base.g+sample.base.b>0)
+                        incident += around(out.points,sample.at,sample.normal,sample.open)*sample.base;
+                }
+                // Cosine-weighted gather of sky, emissive and multi-bounce radiance.
+                auto irradiance = incident*(pi/samples*.8f) + around(out.points,p,n,1.f)*.2f;
+                for (int c=0;c<3;c++)
+                    out.atlas[t*4+c] = std::clamp((&irradiance.r)[c],0.f,60000.f);
+                out.atlas[t*4+3] = ((&p.x)[axis]-(&room.low.x)[axis])/(&size.x)[axis];
+            }
+        });
     }
     if (room.mirror) {
         constexpr int w = RoomLight::wide, h = RoomLight::tall, sw = w / 2, sh = h / 2;
@@ -830,23 +874,31 @@ Object bakeSceneLight(const Level& level, const std::string& path) {
     volume.cast = false;
     volume.transform.position = (lo + hi) * .5f;
     volume.transform.scale = hi - lo + Vec3{2,2,2};
-    volume.components = {{"RoomLight", {{"spacing",1.f},{"reflections",0.f}}, path}};
+    // More receivers per square metre warrant closer probes. Small rooms
+    // retain metre spacing. Budget sparse, sprawling sectors separately.
+    const float span = std::max(volume.transform.scale.x,volume.transform.scale.z);
+    const auto receivers = std::ranges::count_if(level.objects, [](auto& o){return o.visible && stands(o);});
+    const float cells = std::clamp(5.f + std::sqrt(float(receivers))*.8f,8.f,24.f);
+    const float spacing = std::clamp(span/cells,1.f,1000.f);
+    volume.components = {{"RoomLight", {{"spacing",std::min(spacing,10.f)},{"reflections",0.f}}, path}};
     const Vec3 half = volume.transform.scale * .5f;
-    Room room{level.objects.size(),volume.transform.position-half,volume.transform.position+half,1,false,1};
+    Room room{level.objects.size(),volume.transform.position-half,volume.transform.position+half,spacing,false,1,false,true};
     auto sky = buildEnvironment(level.environment,level.zenith,level.horizon,level.ground,level.turn);
     auto grid = lightRoom(room,level,poses,level.lights,sky,files);
     ToBytes out;
-    out.bytes = "AQUAGI01";
+    out.bytes = grid.atlas.empty() ? "AQUAGI01" : "AQUAGI02";
     out(grid.size);
     for (auto* values : {&grid.points,&grid.walls,&grid.sees})
         out.bytes.append(reinterpret_cast<const char*>(values->data()), values->size()*sizeof(float));
+    if (!grid.atlas.empty())
+        out.bytes.append(reinterpret_cast<const char*>(grid.atlas.data()),grid.atlas.size()*sizeof(float));
     writeFile(path,out.bytes);
     return volume;
 }
 
 RoomLight readSceneLight(const std::string& path) {
     auto bytes = readFile(path);
-    if (!bytes.starts_with("AQUAGI01")) throw std::runtime_error("Invalid lighting file");
+    if (!bytes.starts_with("AQUAGI01") && !bytes.starts_with("AQUAGI02")) throw std::runtime_error("Invalid lighting file");
     FromBytes in{std::string_view(bytes).substr(8)};
     RoomLight grid;
     in(grid.size);
@@ -864,7 +916,51 @@ RoomLight readSceneLight(const std::string& path) {
     read(grid.points,12);
     read(grid.walls,6);
     read(grid.sees,1);
+    if (bytes.starts_with("AQUAGI02")) {
+        count = size_t(RoomLight::side)*RoomLight::side*RoomLight::charts;
+        read(grid.atlas,4);
+    }
     if (!in.bytes.empty()) throw std::runtime_error("Unexpected lighting data");
     return grid;
+}
+std::vector<Object> bakeWorldLighting(const Level& level, const std::string& path) {
+    std::vector<Object> volumes;
+    auto poses = level.matrices();
+    auto base = std::filesystem::path(path);
+    base.replace_extension();
+    // Generated objects belong to the parent scene. Do not edit authored
+    // region files or change the indices used by streamed objects.
+    for (size_t i=0;i<level.objects.size();++i) {
+        auto* region = findComponent(level.objects[i],"Region");
+        if (!region || region->file.empty()) continue;
+        auto sector = Level::load(region->file);
+        if (!std::ranges::any_of(sector.objects, [](auto& o){return o.visible && stands(o);})) continue;
+        auto volume = bakeSceneLight(sector,base.string()+"-sector-"+std::to_string(i)+".aqualight");
+        volume.name = "Baked sector " + std::to_string(i);
+        auto& m = poses[i].m;
+        volume.transform.position += Vec3{m[12],m[13],m[14]};
+        volumes.push_back(std::move(volume));
+    }
+    if (volumes.empty() || std::ranges::any_of(level.objects, [](auto& o){return o.visible && stands(o);}))
+        volumes.push_back(bakeSceneLight(level,path));
+    return volumes;
+}
+
+void applyWorldLighting(Level& level, std::vector<Object> volumes) {
+    for (auto& o : level.objects) {
+        auto* c = findComponent(o,"RoomLight");
+        if (!c || !c->file.ends_with(".aqualight") ||
+            !(o.name == "Baked scene lighting" || o.name.starts_with("Baked sector "))) continue;
+        auto found = std::ranges::find(volumes,o.name,&Object::name);
+        if (found != volumes.end()) {
+            o = std::move(*found);
+            volumes.erase(found);
+        } else {
+            // Keep indices stable when an authored sector was removed.
+            o.components.clear();
+            o.model.clear();
+        }
+    }
+    for (auto& volume : volumes) level.objects.push_back(std::move(volume));
 }
 } // namespace engine
