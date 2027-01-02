@@ -3,6 +3,12 @@
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
 <!-- engines -->
+## 2027-01-02 (222) - Scene lighting bake, temporal filtering and frustum corners
+
+- [Studio controls](Studio.md#bake-lighting-and-viewport-quality) include a background bake of indirect diffuse light for loaded static geometry and a temporal scale menu. Save the scene to retain its .aqualight probe grid. Rebuild after static changes. This is a capped volume, not per-texel UV lighting. Grid thumbnails use textured spheres.
+- Native temporal AA uses directional edge filtering and history rejection. Smaller render scales include a wider reconstruction footprint at 33 and 40 percent. Tighten box bounds across frustum planes and test diagonal separation for GPU plants.
+- Scripts/TestBakeLighting.ps1 passed with a byte-identical exported grid. The exported game reached frame 100 on D3D12. Final detail, forest and GPU tests passed. The two-metre shadow test now requires three draws including the surviving shadow draw. Pixel checks still verify shadow changes. No performance claim.
+
 ## 2027-01-01 (221) - Direct3D 12 throughout AQUA
 
 - Studio, Player, filming, material compilation and exported games use D3D12 through bgfx. Ship 82 DXIL shaders. Re-export older games. Other platform implementations remain in upstream source and are disabled in AQUA builds.

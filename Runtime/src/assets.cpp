@@ -2420,13 +2420,19 @@ Level previewLevel(const std::filesystem::path& file) {
         level.objects = importGltf(file.string());
     else if (ext == ".prefab")
         level.objects = loadPrefab(file);
-    else if (ext == ".material" || ext == ".surface") {
+    else if (ext == ".material" || ext == ".surface" || ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp" || ext == ".tga" || ext == ".ppm") {
         Object ball;
         ball.model = "@sphere";
         if (ext == ".material")
             ball.material = loadMaterial(file);
-        else
+        else if (ext == ".surface")
             useSurface(ball.material, file);
+        else {
+            ball.material.texture = file.string();
+            ball.material.color = 0xffffff;
+            ball.material.roughness = .48f;
+            level.lights.clear();
+        }
         level.objects.push_back(ball);
     } else
         throw std::runtime_error("No preview for " + file.filename().string());

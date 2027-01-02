@@ -102,9 +102,9 @@ struct GraphicsSettings {
 struct GraphicsOption { // For menus and files with settings.
     const char *key, *label;
     int GraphicsSettings::*value;
-    const char* levels[5]; // The last can be missing.
+    const char* levels[10];
     const char* help;
-    int highest() const { return levels[4] ? 4 : 3; }
+    int highest() const { int i = 9; while (i && !levels[i]) --i; return i; }
 };
 inline constexpr GraphicsOption graphicsOptions[]{
     {"noise", "Procedural noise", &GraphicsSettings::noise, {"Off", "Low", "Medium", "High"}, "Uneven color on terrain, and on materials with Uneven. Medium: also how smooth they are. High: also small bumps"},
@@ -124,7 +124,7 @@ inline constexpr GraphicsOption graphicsOptions[]{
     {"rays", "God rays", &GraphicsSettings::rays, {"Off", "Low", "Medium", "High"}, "Light shafts of the sun between shadows: 8, 32 or 64 steps"},
     {"lamps", "Point lights", &GraphicsSettings::lamps, {"Off", "Low", "Medium", "High"}, "Lamps in 3D levels. Low: the 32 nearest, without shadows. High: shadows with twice the detail"},
     {"sharp", "Sharpness", &GraphicsSettings::sharp, {"Off", "Low", "Medium", "High"}, "Brings back fine detail that steady edges and a smaller drawn size make soft"},
-    {"size", "Drawn size", &GraphicsSettings::size, {"Full", "Quality", "Balanced", "Fast", "Hold the frame rate"}, "3D is drawn with 77, 67 or 50 % of the width and height, and made large again from several pictures. Hold: as large as the graphics card can do in time"}};
+    {"size", "Temporal render scale", &GraphicsSettings::size, {"100%", "77%", "67%", "50%", "Adaptive", "90%", "83%", "60%", "40%", "33%"}, "Reconstruct full resolution from jittered frames. Lower scales lose fine detail in motion. Adaptive targets the selected frame rate."}};
 // Chooses the drawn size that holds a frame rate, from the time that the graphics card needs. Steps of 5 %, between half and full.
 struct DrawnSize {
     int steps = 20;      // Of 5 %.

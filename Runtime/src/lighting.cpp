@@ -457,7 +457,14 @@ struct Lighting::Data : Kept {
                     next = &r;
             uint64_t state = 0;
             std::map<size_t, GroundState> grounds;
-            auto stateOf = [&](const Room& r) {
+            auto bakedPath = [&](const Room& r) -> std::string {
+                if (r.object == naturalRoom || r.outdoors) return {};
+                const auto* c = findComponent(level.objects[r.object], "RoomLight");
+                return c && c->file.ends_with(".aqualight") ? c->file : std::string{};
+            };
+            auto stateOf = [&](const Room& r) -> uint64_t {
+                if (auto path = bakedPath(r); !path.empty())
+                    return std::hash<std::string>{}(path);
                 auto it = litRooms.find(r.object);
                 const bool here = it != litRooms.end() && same(it->second.of, r);
                 const auto state = roomState(r, level, poses, lights, plantLimit, here ? &it->second.grounds : &grounds);
@@ -474,8 +481,15 @@ struct Lighting::Data : Kept {
                     next = &r;
             }
             if (next)
-                roomJob = jobs->run([room = *next, state, level = level, places = std::vector<Matrix>(poses.begin(), poses.end()), lamps = lights, sky = envMade, files = roomFiles, limit = plantLimit, grounds] {
+                roomJob = jobs->run([room = *next, baked = bakedPath(*next), state, level = level, places = std::vector<Matrix>(poses.begin(), poses.end()), lamps = lights, sky = envMade, files = roomFiles, limit = plantLimit, grounds] {
                     static const Environment plain{{{1, 1, {.237f, .237f, .237f, 1}}}, {{.746f, .746f, .746f}}}; // As flatLighting.
+                    if (!baked.empty()) {
+                        try {
+                            return LitRoom{room, readSceneLight(baked), state, 0, grounds};
+                        } catch (const std::exception& e) {
+                            warn("assets", "Using live lighting for {}: {}", baked, e.what());
+                        }
+                    }
                     return LitRoom{room, lightRoom(room, level, places, lamps, sky ? *sky : plain, *files, limit), state, 0, grounds};
                 });
         }
@@ -6250,7 +6264,7 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
         const int size = data->show == View::Shaded || data->show == View::Clay ? data->graphics.size : 0;
         if (const auto* s = bgfx::getStats(); size == 4 && s->cpuTimeBegin != data->paced)
             data->paced = s->cpuTimeBegin, data->pace.next(s->gpuTimerFreq > 0 ? double(s->gpuTimeEnd - s->gpuTimeBegin) * 1000 / double(s->gpuTimerFreq) : 0, 1000 / data->held);
-        data->drawn = camera.ortho > 0 ? 1 : std::array{1.f, .77f, .67f, .5f, float(data->pace.steps) / 20}[size_t(size)];
+        data->drawn = camera.ortho > 0 ? 1 : std::array{1.f, .77f, .67f, .5f, float(data->pace.steps) / 20, .9f, .83f, .6f, .4f, 1.f / 3}[size_t(size)];
     }
     struct Back { // A picture in the picture, such as a mirror, is drawn as it is.
         float& now;

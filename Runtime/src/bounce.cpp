@@ -800,4 +800,71 @@ RoomLight lightRoom(const Room& room, const Level& level, std::span<const Matrix
             v = std::isfinite(v) ? std::clamp(v * room.strength, -60000.f, 60000.f) : 0;
     return out;
 }
+Object bakeSceneLight(const Level& level, const std::string& path) {
+    if (level.plane != Plane::None) throw std::runtime_error("Bake Lighting needs a 3D scene");
+    const auto poses = level.matrices();
+    RoomFiles files;
+    Vec3 lo{1e30f,1e30f,1e30f}, hi{-1e30f,-1e30f,-1e30f};
+    std::vector<bool> visible;
+    for (size_t i = 0; i < level.objects.size(); ++i) {
+        const auto& o = level.objects[i];
+        visible.push_back(o.visible && (o.parent < 0 || visible[size_t(o.parent)]));
+        if (!visible.back() || !stands(o) || isHole(level, i)) continue;
+        auto include = [&](Vec3 p) {
+            lo = {std::min(lo.x,p.x),std::min(lo.y,p.y),std::min(lo.z,p.z)};
+            hi = {std::max(hi.x,p.x),std::max(hi.y,p.y),std::max(hi.z,p.z)};
+        };
+        if (followsPath(o)) {
+            for (auto& v : pathMesh(level, poses, i)) include(v.pos);
+        } else if (o.terrain) {
+            for (auto& v : o.terrain->coarse(256).mesh()) include(through(v.pos, poses[i]));
+        } else {
+            auto [it, fresh] = files.meshes.try_emplace(o.model);
+            if (fresh) it->second = readModel(o.model);
+            for (auto& v : it->second) include(through(v.pos, poses[i]));
+        }
+    }
+    if (lo.x > hi.x) throw std::runtime_error("No visible static shadow casters to bake");
+    Object volume;
+    volume.name = "Baked scene lighting";
+    volume.cast = false;
+    volume.transform.position = (lo + hi) * .5f;
+    volume.transform.scale = hi - lo + Vec3{2,2,2};
+    volume.components = {{"RoomLight", {{"spacing",1.f},{"reflections",0.f}}, path}};
+    const Vec3 half = volume.transform.scale * .5f;
+    Room room{level.objects.size(),volume.transform.position-half,volume.transform.position+half,1,false,1};
+    auto sky = buildEnvironment(level.environment,level.zenith,level.horizon,level.ground,level.turn);
+    auto grid = lightRoom(room,level,poses,level.lights,sky,files);
+    ToBytes out;
+    out.bytes = "AQUAGI01";
+    out(grid.size);
+    for (auto* values : {&grid.points,&grid.walls,&grid.sees})
+        out.bytes.append(reinterpret_cast<const char*>(values->data()), values->size()*sizeof(float));
+    writeFile(path,out.bytes);
+    return volume;
+}
+
+RoomLight readSceneLight(const std::string& path) {
+    auto bytes = readFile(path);
+    if (!bytes.starts_with("AQUAGI01")) throw std::runtime_error("Invalid lighting file");
+    FromBytes in{std::string_view(bytes).substr(8)};
+    RoomLight grid;
+    in(grid.size);
+    size_t count = 1;
+    for (int i=0;i<3;++i) {
+        if (grid.size[i]<1 || grid.size[i]>(i==1?12:24)) throw std::runtime_error("Invalid lighting dimensions");
+        count *= size_t(grid.size[i]);
+    }
+    auto read = [&](std::vector<float>& values,size_t stride) {
+        values.resize(count*stride);
+        in.take(values.data(),values.size()*sizeof(float));
+        for (float v : values)
+            if (!std::isfinite(v)) throw std::runtime_error("Invalid probe value");
+    };
+    read(grid.points,12);
+    read(grid.walls,6);
+    read(grid.sees,1);
+    if (!in.bytes.empty()) throw std::runtime_error("Unexpected lighting data");
+    return grid;
+}
 } // namespace engine

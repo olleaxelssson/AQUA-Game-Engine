@@ -34,6 +34,7 @@
 #include <engine/explore.hpp>
 #include <engine/playtest.hpp>
 #include <engine/surface.hpp>
+#include <engine/bounce.hpp>
 #include <engine/handshape.hpp>
 #include <engine/voxels.hpp>
 #include <engine/animation.hpp>
@@ -1829,6 +1830,13 @@ struct Studio : host::App {
                         for (auto& buffer : assetDependencies(name))
                             use(buffer);
                 scene.camera = previewCamera(scene.level);
+                if (scene.level.objects.size() == 1 && scene.level.objects[0].model == "@sphere" &&
+                    scene.level.objects[0].material.texture == file) {
+                    // A sphere occupies only 1/sqrt(3) of its box diagonal.
+                    auto& camera = scene.camera;
+                    camera.eye = camera.target + (camera.eye - camera.target) * .61f;
+                    camera.nearPlane = .001f;
+                }
                 return scene;
             });
         }
@@ -2193,8 +2201,8 @@ struct Studio : host::App {
             }
             // Thumbnails for images, rendered previews for models, prefabs and materials, only for rows in view.
             std::string type = kind;
-            bool image = type == "image" || type == "environment",
-                 rendered = type == "model" || type == "prefab" || type == "material" || type == "surface";
+            bool image = (type == "image" && !thumbnails) || type == "environment",
+                 rendered = (type == "image" && thumbnails) || type == "model" || type == "prefab" || type == "material" || type == "surface";
             auto texture = !ui::IsItemVisible() ? bgfx::TextureHandle BGFX_INVALID_HANDLE
                            : image              ? thumbnailFor(path)
                            : rendered           ? previewFor(path)
@@ -2954,9 +2962,9 @@ struct Studio : host::App {
             slider("##screen", &look.screen, 0, 1, look.screen > 0 ? "Old television  %.2f" : "Old television  off", ImGuiSliderFlags_AlwaysClamp);
             changed();
             setting(FIELD(look.steady));
-            tick("Steady edges", &look.steady);
+            tick("Spatio-Temporal Anti-Aliasing", &look.steady);
             changed();
-            ui::SetItemTooltip("Antialiasing over several pictures, in place of FXAA. Grass, fences and far things do not flicker.");
+            ui::SetItemTooltip("Combine edge-aware filtering with reprojected frames. Always active below native render scale.");
             setting(FIELD(look.antialias));
             tick("FXAA", &look.antialias);
             changed();

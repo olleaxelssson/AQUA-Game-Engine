@@ -49,4 +49,6 @@ struct GroundState { // Of one terrain near a room. It takes a while, so it is k
 };
 // A number that changes when the light in the room can change. known: by the object, for the next time with the same room.
 uint64_t roomState(const Room& room, const Level& level, std::span<const Matrix> poses, std::span<const Light> lights, size_t plantLimit = Terrain::mostPlants, std::map<size_t, GroundState>* known = nullptr);
+Object bakeSceneLight(const Level& level, const std::string& path);
+RoomLight readSceneLight(const std::string& path);
 } // namespace engine

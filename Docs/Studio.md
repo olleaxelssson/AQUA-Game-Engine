@@ -4,6 +4,16 @@ Studio is the level editor for [AQUA Engine](../README.md) (Axelsson Quantum Uni
 
 Double-click **AQUA.exe** in D:\Github\Engine. This is the program of Studio. Make a shortcut to it if you want one, but keep the file there: it uses the folders beside it. Studio, exported games and movie capture require Direct3D 12. Earlier renderer preferences are ignored. Re-export existing games to include the new Player and DXIL shaders. Use **BuildAQUA.exe** to rebuild the editor. **BuildEngine.cmd** builds and tests the reusable library independently.
 
+## Bake Lighting and viewport quality
+
+Open a 3D scene. Select **Bake Lighting** on the toolbar. Wait for the bake to finish, then save the scene. The **Baked scene lighting** object refers to a file in the Lighting folder beside the level. Keep this file with the level. Undo restores the previous object. Each bake writes a separate file so earlier saves can still load.
+
+The bake uses a volume of directional light probes for indirect diffuse light. Static shadow casters set its bounds. The grid uses one metre spacing where possible, up to 24 × 12 × 24 cells. Large outdoor scenes have coarser spacing. Only loaded geometry participates. Direct lighting and shadows stay live. Bake again after you change static geometry, materials or lighting. The renderer can use up to four nearby RoomLight volumes at once, including this one.
+
+Enable **Spatio-Temporal Anti-Aliasing** in the scene settings for native resolution. It runs automatically below native resolution. Use **STAA** on the toolbar to select a temporal render scale. The scale applies to both dimensions of the perspective view. A 67% scale draws about 45% of the pixels and reconstructs the full output over several frames. At 33%, thin details can disappear in motion. Choose **100%** for native resolution. Use the project's graphics settings for game defaults.
+
+The Project grid shows image textures on lit spheres. Switch to list view to inspect flat images. Frustum culling is automatic. It tests the bounds against multiple planes together at corners and keeps separate tests for shadow casters.
+
 ## Learn AQUA
 
 Click **Learn** in the hub, or **Window → Learn** in the editor. Six short lessons lead to a small game: move around, a first scene, something that moves, a coin and a door, a shape and an effect, and export.

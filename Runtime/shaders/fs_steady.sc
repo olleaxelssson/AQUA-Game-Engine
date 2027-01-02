@@ -28,7 +28,8 @@ vec3 larger(vec2 uv0){
     for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
         vec2 place=mid+vec2(float(x),float(y)),uv=place*u_texel.xy,away=(place-at)/u_steady.y;
         vec3 c=even(max(texture2DLod(s_tex0,uv,0.0).rgb,vec3_splat(0.0)));
-        float k=exp(-4.0*dot(away,away)),d=texture2DLod(s_tex1,uv,0.0).r;
+        // Keep a nonzero reconstruction footprint even at one-third resolution.
+        float k=exp(-4.0*dot(away,away)*min(1.0,4.0*u_steady.y*u_steady.y)),d=texture2DLod(s_tex1,uv,0.0).r;
         sum+=c*k;all+=k;best=max(best,k);
         low=min(low,c);high=max(high,c);
         if(d<front){front=d;near=uv;}
@@ -44,17 +45,32 @@ vec3 larger(vec2 uv0){
 void main(){
     if(u_steady.y<0.999){gl_FragColor=vec4(larger(v_uv),1.0);return;}
     vec3 mine=even(max(texture2DLod(s_tex0,v_uv,0.0).rgb,vec3_splat(0.0))),low=mine,high=mine;
+    // Opposite pairs approximate the edge tangent without extra texture fetches.
+    vec3 horizontal=vec3_splat(0.0),vertical=horizontal;
     vec2 near=v_uv;
     float front=texture2DLod(s_tex1,v_uv,0.0).r;
     for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
         vec2 uv=v_uv+vec2(float(x),float(y))*u_texel.xy;
         vec3 c=even(max(texture2DLod(s_tex0,uv,0.0).rgb,vec3_splat(0.0)));
+        if(y==0 && x!=0) horizontal+=0.5*c;
+        if(x==0 && y!=0) vertical+=0.5*c;
         low=min(low,c);high=max(high,c);
         float d=texture2DLod(s_tex1,uv,0.0).r;
         if(d<front){front=d;near=uv;} // The edge of a thing moves with the thing.
     }
     vec2 from=v_uv-moved(near,front);
-    vec3 old=clamp(even(max(texture2DLod(s_visible,from,0.0).rgb,vec3_splat(0.0))),low,high);
+    vec3 history=even(kept(from));
+    vec3 old=clamp(history,low,high);
     float part=min(from.x,min(from.y,min(1.0-from.x,1.0-from.y)))<0.0?1.0:u_steady.x;
+    // Favor the direction with less curvature on high-contrast edges.
+    // On cuts and disocclusions there is little trustworthy history.
+    vec3 luma=vec3(0.2126,0.7152,0.0722);
+    float h=abs(dot(horizontal-mine,luma)),v=abs(dot(vertical-mine,luma));
+    vec3 spatial=mix(horizontal,vertical,h/(h+v+0.0001));
+    float edge=smoothstep(0.035,0.18,dot(high-low,luma));
+    float reject=smoothstep(0.01,0.12,length(history-old));
+    if(u_steady.x>0.99) {reject=1.0;old=mine;}
+    part=mix(part,1.0,reject);
+    mine=mix(mine,spatial,0.32*edge*part);
     gl_FragColor=vec4(back(mix(old,mine,part)),1.0);
 }

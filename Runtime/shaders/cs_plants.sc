@@ -7,10 +7,17 @@ BUFFER_WO(b_picked, vec4, 2); // Five for each copy: i_data0 to 4 of vs_many.sc.
 uniform vec4 u_plants[272];
 uniform vec4 u_slots[192]; // For each list its first copy and its room. Two in one.
 bool sees(int first,vec3 p,float r){
-    bool all_=true;
-    for(int i=0;i<6;i++)
-        if(dot(u_plants[first+i].xyz,p)+u_plants[first+i].w<-r) all_=false;
-    return all_;
+    // A positive sum of inward planes also contains the entire frustum.
+    // Test the diagonal at corners without shrinking the wind-expanded sphere.
+    vec3 inward=vec3_splat(0.0);
+    float gap=0.0;
+    for(int i=0;i<6;i++){
+        vec4 plane=u_plants[first+i];
+        float d=dot(plane.xyz,p)+plane.w;
+        if(d < -r) return false;
+        if(d<0.0){inward+=plane.xyz;gap-=d;}
+    }
+    return gap <= r*length(inward)+0.0001;
 }
 bool reaches(int c,vec3 p,float r){ // Receivers::reaches.
     float enter=0.0,leave=1e30;

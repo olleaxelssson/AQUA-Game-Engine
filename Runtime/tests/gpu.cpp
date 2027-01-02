@@ -2,6 +2,8 @@
 // RenderTests d3d12 <shaders of the first renderer> <Runtime folder>
 #include "window.hpp"
 #include <engine/surface.hpp>
+#include <engine/bounce.hpp>
+#include "../src/internal.hpp"
 #include <bx/math.h>
 #include <engine/animation.hpp>
 #include <engine/flat.hpp>
@@ -256,7 +258,9 @@ void Tests::crystal() {
     Physics sim(stage);
     auto capture = [&] {
         stats = light.draw(stage, sim.matrices(), look, sizePx, sizePx);
-        CHECK(stats.objects == 2 && (stage.shadows ? stats.draws >= 4 : stats.draws == 2));
+        // Only the floor reaches a clipped cascade. Verify shadow coverage below.
+        print("crystal distance/objects/draws", stage.shadowDistance, stats.objects, stats.draws);
+        CHECK(stats.objects == 2 && (stage.shadows ? stats.draws >= (stage.shadowDistance == 2 ? 3 : 4) : stats.draws == 2));
         return target.read();
     };
     float reach = 0;
@@ -1242,6 +1246,11 @@ void Tests::graphics() {
     };
     const auto usual = with({});
     CHECK(other(usual, with({})) == 0);
+    for (auto [index, scale] : {std::pair{5,.9f}, {6,.83f}, {7,.6f}, {8,.4f}, {9,1.f/3}}) {
+        auto image = with(GraphicsSettings{.size = index});
+        CHECK(image.size() == usual.size() && std::abs(light.drawnSize() - scale) < .001f);
+    }
+    light.graphics({});
     int mirrors[4]{}, weak = 0;
     for (auto& o : graphicsOptions) {
         std::vector<Picture> seen;
@@ -1471,6 +1480,22 @@ void Tests::bounces() {
         return double(sum) / (sizePx / 3 * (to - from));
     };
     const auto sky = newShot();
+    {
+        auto folder = fs::temp_directory_path() / ("AquaLighting-" + std::to_string(GetCurrentProcessId()));
+        fs::create_directories(folder);
+        auto path = (folder / "test.aqualight").string();
+        auto copy = stage;
+        copy.objects.push_back(bakeSceneLight(stage, path));
+        copy.save(folder / "test.level");
+        auto loaded = Level::load(folder / "test.level");
+        auto grid = readSceneLight(loaded.objects.back().components.at(0).file);
+        CHECK(grid.size[0] == 8 && grid.size[1] == 7 && grid.size[2] == 8);
+        CHECK(grid.points.size() == 8*7*8*12);
+        writeFile(path, "AQUAGI01");
+        CHECK(throws<std::runtime_error>([&]{readSceneLight(path);}));
+        fs::remove(path);
+        fs::remove(folder / "test.level");
+    }
     put({0, 1.5f, 0}, {4, 3, 4}, 0xffffff).components = {{"RoomLight"}};
     auto lit = [&] { // Until the light in the room has changed.
         auto first = shot(), next = first;
@@ -2689,6 +2714,14 @@ int main(int argc, char** argv) {
             // Noop is bgfx's internal null device, never an AQUA renderer.
             CHECK(available[i] == bgfx::RendererType::Noop || available[i] == bgfx::RendererType::Direct3D12);
         }
+        // A diagonal sliver beyond the upper right corner overlaps each plane separately.
+        Matrix diagonal;
+        diagonal.m[0] = 1; diagonal.m[1] = -1;
+        diagonal.m[12] = diagonal.m[13] = 1.3f;
+        Bounds strip{{0,0,.5f},{1,.01f,.1f}};
+        CHECK(outside(strip,diagonal,Matrix{},false));
+        diagonal.m[12] = diagonal.m[13] = 1;
+        CHECK(!outside(strip,diagonal,Matrix{},false));
         Tests tests(argv[2], argv[3]);
         for (auto part : {&Tests::firstRenderer, &Tests::dressed, &Tests::shadowCasters, &Tests::crystal, &Tests::beaconMaps, &Tests::lampShadows, &Tests::beams, &Tests::plantShadows, &Tests::grading, &Tests::water, &Tests::flatLamp,
                           &Tests::weather, &Tests::clouds, &Tests::deepClouds, &Tests::cloudsInMirror, &Tests::particles, &Tests::frameGraph, &Tests::culling, &Tests::wall, &Tests::hills, &Tests::character, &Tests::faces, &Tests::shadowEnd, &Tests::shadowEdges, &Tests::towerShadow, &Tests::corners,

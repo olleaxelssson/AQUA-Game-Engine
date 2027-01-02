@@ -634,6 +634,64 @@
         d->AddText({b.x - keys - 8 * s, y}, ui::GetColorU32(rgb(0x6b7a8c)), keyFor("find").c_str());
         return hit;
     }
+    std::future<Object> baking;
+    fs::path bakeSource;
+    uint64_t bakeRevision = 0;
+    void lightingTools() {
+        if (baking.valid() && baking.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            try {
+                auto volume = baking.get();
+                if (bakeSource != fs::absolute(file) || revision != bakeRevision)
+                    throw std::runtime_error("Scene changed during bake. Bake again for the current scene.");
+                auto next = level;
+                auto it = std::ranges::find_if(next.objects, [](const Object& o) {
+                    const auto* c = findComponent(o, "RoomLight");
+                    return c && c->file.ends_with(".aqualight") && o.name == "Baked scene lighting";
+                });
+                if (it == next.objects.end()) next.objects.push_back(std::move(volume));
+                else *it = std::move(volume);
+                next.validate();
+                replace(std::move(next), selected);
+                message = "Lighting baked. Save the scene to keep it. Bake again after static lighting changes.";
+            } catch (const std::exception& e) {
+                message = e.what();
+                error("studio", "Lighting bake: {}", message);
+            }
+        }
+        ui::BeginDisabled(baking.valid());
+        if (flatButton(baking.valid() ? "Baking..." : "Bake Lighting")) {
+            try {
+                bakeSource = fs::absolute(file);
+                bakeRevision = revision;
+                auto folder = bakeSource.parent_path() / "Lighting";
+                fs::create_directories(folder);
+                auto path = folder / (bakeSource.stem().string() + "-" + std::to_string(std::chrono::system_clock::now().time_since_epoch().count()) + ".aqualight");
+                baking = std::async(std::launch::async, [scene = level, path] {
+                    return bakeSceneLight(scene, path.string());
+                });
+                message = "Baking static indirect light across the scene...";
+            } catch (const std::exception& e) { message = e.what(); }
+        }
+        check.mark("Bake Lighting");
+        ui::EndDisabled();
+        ui::SetItemTooltip("Trace indirect light for the static scene. Save after baking. Undo restores the previous bake.");
+        ui::SameLine();
+        const auto& scale = graphicsOptions[std::size(graphicsOptions)-1];
+        if (flatButton((std::string("STAA ") + scale.levels[graphics.size] + "###temporalScale").c_str()))
+            ui::OpenPopup("Temporal render scale");
+        check.mark("Temporal render scale");
+        ui::SetItemTooltip("%s", scale.help);
+        if (ui::BeginPopup("Temporal render scale")) {
+            ui::TextDisabled("Temporal render scale");
+            for (int i : {0,5,6,1,2,7,3,8,9,4}) {
+                if (ui::MenuItem(scale.levels[i], nullptr, graphics.size == i))
+                    graphics.size = i;
+                check.mark(scale.levels[i]);
+            }
+            ui::EndPopup();
+        }
+        ui::SameLine();
+    }
     void toolsRow() {
         const float s = scaleFactor(), end = ui::GetWindowWidth() - 10 * s;
         if (sim) {
@@ -694,6 +752,7 @@
             ui::SetItemTooltip("See the scene flat, without perspective. Drag with the right button to move, and use the wheel to zoom.\nThe camera menu chooses the side");
             ui::SameLine(0, 4 * s);
         }
+        if (level.plane == Plane::None) lightingTools();
         // At the right end. In a narrow view the rest is in the menus and on keys.
         const char* view = level.plane == Plane::None && !flatLook ? "Perspective" : "2D view";
         const float eye = ui::GetFrameHeight(), arrange = ui::CalcTextSize("Arrange").x + 42 * s, camera = ui::CalcTextSize(view).x + 42 * s;

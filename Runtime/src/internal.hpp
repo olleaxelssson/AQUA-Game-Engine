@@ -57,17 +57,34 @@ inline Bounds boundsOf(std::span<const LitVertex> v) {
 inline bool outside(const Bounds& bounds, const Matrix& model, const Matrix& vp, bool homogeneous) {
     float m[16];
     bx::mtxMul(m, model.m, vp.m);
-    for (int axis = 0; axis < 3; ++axis)
+    // Parametrize the box by [-1,1]^3. A plane cutting one side can
+    // eliminate the only corners that satisfied another plane.
+    float low[3]{-1,-1,-1}, high[3]{1,1,1};
+    int cuts = 0;
+    for (int pass = 0; pass < 2; ++pass) {
+      for (int axis = 0; axis < 3; ++axis)
         for (int sign : {-1, 1}) {
             float w = axis == 2 && sign == 1 && !homogeneous ? 0.f : 1.f;
             float maximum = w * m[15] + sign * m[12 + axis];
+            float slope[3], span = 0;
             for (int i = 0; i < 3; i++) {
                 float a = w * m[4 * i + 3] + sign * m[4 * i + axis];
-                maximum += a * bounds.center[i] + std::abs(a) * bounds.extent[i];
+                slope[i] = a * bounds.extent[i];
+                maximum += a * bounds.center[i] + slope[i] * (a < 0 ? low[i] : high[i]);
+                span += std::abs(slope[i]) * (high[i] - low[i]);
             }
-            if (maximum < 0)
-                return true;
+            if (maximum < 0) return true;
+            if (maximum >= span) continue;
+            ++cuts;
+            // Keep a small guard band when propagating bounds to other planes.
+            float slack = maximum + 1e-5f * (1 + span);
+            for (int i = 0; i < 3; ++i) {
+                if (slope[i] > 0) low[i] = std::max(low[i], high[i] - slack / slope[i]);
+                if (slope[i] < 0) high[i] = std::min(high[i], low[i] - slack / slope[i]);
+            }
         }
+        if (cuts < 2) break;
+    }
     return false;
 }
 // What make gives. It stays in the folder of pictureFolder, so the next start only reads it. asset: a file, or the key of a part of
