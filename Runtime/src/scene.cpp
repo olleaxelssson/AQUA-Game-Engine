@@ -3,6 +3,7 @@
 #include <engine/log.hpp>
 #include <engine/studio.hpp>
 #include <engine/component.hpp>
+#include <engine/flat.hpp>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -305,7 +306,10 @@ std::vector<int> orderObjects(Level& level) {
 }
 Vec3 allowedScale(const Object& o, Vec3 s) {
     const bool body = o.body != Body::None;
-    auto clamp = [&](float v) { return std::clamp(v, body ? .05f : 1e-4f, body ? 1000.f : 1e4f); };
+    // A single nonphysical bake can span many terrain tiles.
+    const auto* room = !body && !o.cast ? findComponent(o, "RoomLight") : nullptr;
+    const float limit = body ? 1000.f : room && room->file.ends_with(".aqualight") ? 1e6f : 1e4f;
+    auto clamp = [&](float v) { return std::clamp(v, body ? .05f : 1e-4f, limit); };
     s = {clamp(s.x), clamp(s.y), clamp(s.z)};
     if (body && o.model == "@sphere")
         s.y = s.z = s.x;

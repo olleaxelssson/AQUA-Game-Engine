@@ -3,6 +3,12 @@
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
 <!-- engines -->
+## 2027-01-02 (223) - Saint Barth lighting bake test
+
+- After a84b7f9, tested D3D12 Studio on copies of the island and sector 128 0. The island produced a grid but failed validation. Allow non-casting, nonphysical baked RoomLight volumes to span multiple terrain tiles. Keep the ordinary object limits. The gpu-d3d12 test passed with a 14,338 m regression case.
+- Both levels saved and reopened. Each file contained 6,912 finite, populated probes. Approximate job start to file write was 9.58 s for the island and 3.47 s for the sector. The island spans 14,338 by 10,242 m, so probes are about 597 by 427 m apart horizontally.
+- Viewport comparisons show before above and after below. [Player start](BarthBake/island.png) at frame 1500 changed by 0.001 mean absolute RGB levels. [Government House](BarthBake/sector.png) at frame 600 was identical. The smaller live volume takes precedence. [Same sector with NATURAL 0 on both sides](BarthBake/control.png) shows an excessively dark baked courtyard. Keep local lighting enabled. No changes to the game project.
+
 ## 2027-01-02 (222) - Scene lighting bake, temporal filtering and frustum corners
 
 - [Studio controls](Studio.md#bake-lighting-and-viewport-quality) include a background bake of indirect diffuse light for loaded static geometry and a temporal scale menu. Save the scene to retain its .aqualight probe grid. Rebuild after static changes. This is a capped volume, not per-texel UV lighting. Grid thumbnails use textured spheres.

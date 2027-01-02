@@ -1491,6 +1491,13 @@ void Tests::bounces() {
         auto grid = readSceneLight(loaded.objects.back().components.at(0).file);
         CHECK(grid.size[0] == 8 && grid.size[1] == 7 && grid.size[2] == 8);
         CHECK(grid.points.size() == 8*7*8*12);
+        // Saint Barth spans seven 2048 m terrain tiles plus the probe margin.
+        auto& volume = loaded.objects.back();
+        volume.transform.scale.x = 14338;
+        loaded.validate();
+        CHECK(allowedScale(volume, volume.transform.scale).x == 14338);
+        volume.components.clear();
+        CHECK(throws<std::runtime_error>([&]{ loaded.validate(); }));
         writeFile(path, "AQUAGI01");
         CHECK(throws<std::runtime_error>([&]{readSceneLight(path);}));
         fs::remove(path);

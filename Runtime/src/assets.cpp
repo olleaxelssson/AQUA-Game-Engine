@@ -639,7 +639,7 @@ void Level::validate() const {
         if (o.parent < -1 || o.parent >= int(i) || (o.parent >= 0 && o.body != Body::None))
             throw std::runtime_error("Use an earlier parent. Physics bodies must be roots.");
         if (!good(t.position) || !good(t.rotation) || !good(s) || std::min({s.x, s.y, s.z}) < (o.body == Body::None ? 1e-4f : .05f) ||
-            std::max({s.x, s.y, s.z}) > (o.body == Body::None ? 1e4f : 1000) ||
+            std::max({s.x, s.y, s.z}) > allowedScale(o, {1e6f,1e6f,1e6f}).x ||
             !(o.mass > 0 && o.mass <= 100000 && o.friction >= 0 && o.friction <= 2 && o.bounce >= 0 &&
               o.bounce <= 1) ||
             !(o.material.roughness >= 0 && o.material.roughness <= 1 && o.material.metallic >= 0 &&
